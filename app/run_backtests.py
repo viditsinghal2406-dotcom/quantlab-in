@@ -20,6 +20,7 @@ from app.data.validate import clean_basic
 from app.data.yf import YFinanceSource
 from app.market import Market
 from app.metrics import blend_equity, cagr, equal_weight_equity, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
+from app.universe import build_pit, load_extra, load_shares, load_split_guard, score_table
 from app.strategies import (BuyHold, Breakout, ETFRotation, GapDrift, LowVol, MomLowVol, Momentum, SectorRotation, Swing,
                             TrendETF, high_risk_momentum)
 
@@ -28,14 +29,14 @@ FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year
 FLAT_CASH = 0.065
 
 
-def _market(frames, cal, etf_fill_at_close=True):
+def _market(frames, cal, etf_fill_at_close=True, split_guard=None):
     """Repair the cash proxy, then build the Market with LIQUIDBEES' daily return as the cash rate."""
     lb = frames["LIQUIDBEES"].copy()
     lb["adj_close"], info = extend_cash_gap(lb["adj_close"])
     frames["LIQUIDBEES"] = lb
     rate = clean_basic(lb, cal, drop_zero_volume=False)["adj_close"].pct_change().reindex(cal).fillna(0.0)
     return Market.from_frames(frames, "^NSEI", cash_rate=rate, keep_zero_volume=set(ETFS),
-                        fill_at_close=set(ETFS) if etf_fill_at_close else ()), info
+                        fill_at_close=set(ETFS) if etf_fill_at_close else (), split_guard=split_guard), info
 
 
 def load_market(cfg, end: str):
@@ -140,6 +141,75 @@ def run_all(cfg, mkt: Market, end: str):
     return out
 
 
+# ---------------------------------------------------------------- point-in-time universes
+INDEX_SNAPSHOT_N = {"nifty100": 100, "nifty500": 500}
+
+
+def load_pit_market(cfg, end: str):
+    """Today's pool PLUS the stocks recovered from the real index snapshots (they fell out of the indices), with the
+    split-repair guard applied to the recovered names."""
+    src = CachedSource(YFinanceSource(), cfg.data.cache_dir)
+    cache = cfg.data.cache_dir
+    guard = load_split_guard(cache)
+    frames = {}
+    for s in sorted(set(universe_symbols(cache)) | set(load_extra(cache))):
+        try:
+            frames[s] = src.get_daily(s, cfg.data.history_start, end)
+        except DataError:
+            pass
+    mkt, info = _market(frames, frames["^NSEI"].index, split_guard=guard)
+    mkt.cash_gap = info
+    return mkt
+
+
+def pit_universes(cfg, mkt: Market) -> dict:
+    shares = load_shares(cfg.data.cache_dir)
+    stocks = [c for c in mkt.close.columns if c != "^NSEI" and c not in ETFS]
+    score = score_table(mkt.close[stocks], shares)
+    return {"n100": build_pit(score, 1, 100), "mid_small": build_pit(score, 101, 400), "n500": build_pit(score, 1, 500)}
+
+
+def validate_pit(cfg, mkt: Market, U: dict) -> list:
+    """Compare point-in-time membership with the real index lists saved from the Wayback Machine."""
+    import glob, os
+    rows = []
+    have = set(mkt.adj.columns)
+    snaps = sorted(glob.glob(os.path.join(cfg.data.cache_dir, "index_snapshots", "*.csv")))
+    by_date = {}
+    for f in snaps:
+        idx, d = os.path.basename(f)[:-4].rsplit("_", 1)
+        by_date.setdefault((idx, d), set(pd.read_csv(f)["Symbol"].astype(str)))
+    for (idx, d), real in sorted(by_date.items(), key=lambda kv: kv[0][1]):
+        key = {"nifty100": "n100", "nifty500": "n500"}.get(idx)
+        if key is None:
+            continue
+        pos = int(mkt.calendar.searchsorted(pd.Timestamp(d), side="right")) - 1
+        U_ = U[key]
+        members = {s for s in U_.symbols if U_.mask.iat[pos, U_.col[s]]}
+        if not members:
+            continue
+        present = {s for s in real if s in have}
+        rows.append({"index": idx, "date": d, "real": len(real), "no_data": len(real - have), "members": len(members),
+                     "hit": len(members & present), "present": len(present)})
+    return rows
+
+
+def run_pit(cfg, mkt: Market, end: str, U: dict) -> dict:
+    n100, mid_small, n500 = U["n100"], U["mid_small"], U["n500"]
+    go = lambda st: run(st, mkt, START, end, cfg)
+    out = {}
+    out["A: Momentum"] = go(Momentum(n100, cfg))
+    out["B: Low volatility"] = go(LowVol(n100, cfg))
+    out["D: Blend (50% A, 50% C)"] = run_d(cfg, mkt, end, n100)[0]
+    out["E: Small/mid-cap momentum (HIGH RISK)"] = go(high_risk_momentum(mid_small, cfg))
+    out["F: 52-week breakout (HIGH RISK)"] = go(Breakout(n500, cfg))
+    out["G: Swing pullback"] = go(Swing(n100, cfg))
+    out["H: Momentum + low-vol mix"] = go(MomLowVol(n100, cfg))
+    out["K: Big-jump drift (earnings proxy)"] = go(GapDrift(n100, cfg))
+    out["Benchmark: NIFTYBEES buy & hold"] = go(BuyHold("NIFTYBEES", cfg, START))
+    return out
+
+
 def run_etf_full_history(cfg, end: str):
     """C and the benchmark on each ETF's full available history (2010 onward)."""
     src = CachedSource(YFinanceSource(), cfg.data.cache_dir)
@@ -200,11 +270,33 @@ def main(end: str):
         survivorship["equal_weight"][label] = {per: {"cagr": cagr(ew.loc[a:b]), "max_dd": max_drawdown(ew.loc[a:b]),
                                                      "sharpe": sharpe(ew.loc[a:b], mkt.cash_rate)}
                                                for per, (a, b) in {"p1": (START, SPLIT), "p2": ("2023-01-01", None)}.items()}
+    # ---- point-in-time rerun (stock strategies only; ETF strategies are unaffected)
+    pmkt = load_pit_market(cfg, end)
+    U = pit_universes(cfg, pmkt)
+    validation = validate_pit(cfg, pmkt, U)
+    presults = run_pit(cfg, pmkt, end, U)
+    ptable = {}
+    for name, r in presults.items():
+        ptable[name] = {"p1": summarize(r, pmkt.cash_rate, START, SPLIT), "p2": summarize(r, pmkt.cash_rate, "2023-01-01", None),
+                        "kill_switch": kill_switch_date(r.equity), "rejections": r.rejections,
+                        "trips": {"p1": round_trips(r, START, SPLIT), "p2": round_trips(r, "2023-01-01")}}
+    ew = {}
+    for label, key in (("Nifty 100 (A, H, K universe)", "n100"), ("Midcap 150 + Smallcap 250 (E universe)", "mid_small")):
+        e_ = equal_weight_equity(pmkt.adj, cfg.risk.capital_inr, START, mask=U[key].mask)
+        ew[label] = {per: {"cagr": cagr(e_.loc[a:b]), "max_dd": max_drawdown(e_.loc[a:b]), "sharpe": sharpe(e_.loc[a:b], pmkt.cash_rate)}
+                     for per, (a, b) in {"p1": (START, SPLIT), "p2": ("2023-01-01", None)}.items()}
+    first = pmkt.adj.apply(lambda c: c.first_valid_index())
+    late = set(first[first > pd.Timestamp(START)].index)
+    ppnl = {n: pnl_by_symbol(r) for n, r in presults.items()}
+    pit = {"table": ptable, "validation": validation, "equal_weight": ew, "pool": len(pmkt.adj.columns),
+           "extra": len(load_extra(cfg.data.cache_dir)), "late_pnl_share": {n: float(ppnl[n][ppnl[n].index.isin(late)].sum() / ppnl[n].sum())
+                                                                              for n in ("A: Momentum", "K: Big-jump drift (earnings proxy)", "E: Small/mid-cap momentum (HIGH RISK)")},
+           "pnl": ppnl, "split_events": pmkt.split_events}
     out = Path(ROOT) / "output"
     out.mkdir(exist_ok=True)
     with open(out / "results.pkl", "wb") as f:
         pickle.dump({"results": results, "table": table, "pnl": pnl, "missing": missing, "end": end,
-                     "blends": blends, "survivorship": survivorship, "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
+                     "blends": blends, "survivorship": survivorship, "pit": pit, "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
     for per in ("p1", "p2", "full"):
         print(f"\n== {dict(p1='2016-2022', p2='2023-latest', full='whole run')[per]} ==")
         for name, t in table.items():

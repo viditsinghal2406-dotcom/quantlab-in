@@ -102,3 +102,13 @@ def test_equal_weight_equity_averages_available_names_only():
     assert e.iloc[1] == pytest.approx(1100.0)                       # only A has a return
     assert e.iloc[2] == pytest.approx(1100.0)                       # B's first bar has no return yet; A flat
     assert e.iloc[3] == pytest.approx(1100.0 * (1 + (0.10 + 0.0) / 2))   # A +10%, B flat
+
+
+def test_equal_weight_equity_respects_a_membership_mask():
+    from app.metrics import equal_weight_equity
+    idx = pd.bdate_range("2020-01-01", periods=3)
+    adj = pd.DataFrame({"A": [100.0, 110.0, 110.0], "B": [100.0, 100.0, 120.0]}, index=idx)
+    mask = pd.DataFrame({"A": [True, True, False], "B": [False, False, True]}, index=idx)
+    e = equal_weight_equity(adj, 1000.0, mask=mask)
+    assert e.iloc[1] == pytest.approx(1100.0)                    # day 2: only A is a member (+10%)
+    assert e.iloc[2] == pytest.approx(1100.0 * 1.2)              # day 3: only B is a member (+20%)
