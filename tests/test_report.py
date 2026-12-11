@@ -10,7 +10,7 @@ def _table(p1, p2, bench=(0.7, 0.5)):
     return t
 
 
-LOW = dict(A=0.1, B=0.1, C=0.1, D=0.1, E=0.1, F=0.1)
+LOW = dict(A=0.1, B=0.1, C=0.1, D=0.1, E=0.1, F=0.1, G=0.1)
 
 
 def test_stop_when_nothing_beats_the_benchmark():
@@ -35,7 +35,7 @@ def test_low_risk_winner_has_no_separate_pick_and_confirmation_is_required():
 
 def test_alt_cash_rate_rows_can_flip_the_confirmation():
     t = _table(dict(LOW, E=1.2, D=0.85), dict(LOW, E=1.4, D=0.45))
-    for k in "ABCDEF":
+    for k in "ABCDEFG":
         n = next(x for x in MAIN if x[0] == k)
         t[f"{k} (cash 6.5% flat)"] = {"p1": dict(t[n]["p1"]), "p2": dict(t[n]["p2"])}
     t["D (cash 6.5% flat)"]["p2"]["sharpe"] = 0.6

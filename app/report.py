@@ -15,8 +15,8 @@ from app.metrics import yearly
 
 BENCH = "Benchmark: NIFTYBEES buy & hold"
 MAIN = ["A: Momentum", "B: Low volatility", "C: ETF rotation", "D: Blend (50% A, 50% C)",
-        "E: Small/mid-cap momentum (HIGH RISK)", "F: 52-week breakout (HIGH RISK)"]
-SLOT = {"A": "#257de0", "B": "#f47230", "C": "#00b894", "D": "#f2a600", "E": "#ee7fac", "F": "#008a17"}
+        "E: Small/mid-cap momentum (HIGH RISK)", "F: 52-week breakout (HIGH RISK)", "G: Swing pullback"]
+SLOT = {"A": "#257de0", "B": "#f47230", "C": "#00b894", "D": "#f2a600", "E": "#ee7fac", "F": "#008a17", "G": "#6a4ce2"}
 P1, P2 = "2016-2022", "2023-latest"
 e = html.escape
 
@@ -228,7 +228,7 @@ def build(path: Path | None = None) -> Path:
         verdict = " ".join(parts)
 
     sens_rows = []
-    for k in ("A", "B", "C", "D", "E", "F"):
+    for k in ("A", "B", "C", "D", "E", "F", "G"):
         base = next(n for n in MAIN if n.startswith(k + ":"))
         s65 = T[f"{k} (cash 6.5% flat)"]
         sens_rows.append([e(base), num(T[base]["p1"]["sharpe"]), num(s65["p1"]["sharpe"]), num(T[base]["p2"]["sharpe"]), num(s65["p2"]["sharpe"])])
@@ -283,7 +283,7 @@ def build(path: Path | None = None) -> Path:
 
     doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>India momentum system: backtest report</title>
 <style>{CSS}</style></head><body>
-<h1>Backtest report: six rules-based strategies vs NIFTYBEES</h1>
+<h1>Backtest report: seven rules-based strategies vs NIFTYBEES</h1>
 <div class="sub">Data to {e(D['end'])}. Start ₹50,000 (E and F: ₹10,000). Zerodha delivery charges checked 2026-12-11. Research only, <b>not financial advice</b>; no returns are guaranteed.</div>
 <div class="box"><b>Read this first.</b>
 <ul><li><b>Survivorship bias.</b> Universes are today's index members (Nifty 100, Midcap 150, Smallcap 250, Nifty 500). Stocks that collapsed or were dropped are missing, so every stock result is flattered. For <b>E and F (HIGH RISK)</b> the bias is much larger: real results would likely be worse than shown.</li>

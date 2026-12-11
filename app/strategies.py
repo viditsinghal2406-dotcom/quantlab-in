@@ -4,7 +4,7 @@ import math
 import pandas as pd
 
 from app.backtest import Plan
-from app.strategy import decide, market_ok, momentum_scores, rank
+from app.strategy import decide, market_ok, momentum_scores, rank, rsi
 
 
 def month_end_days(calendar: pd.DatetimeIndex) -> set:
@@ -105,6 +105,44 @@ class Breakout:
         loud = (mkt.volume[syms].iloc[i] >= 2 * vavg) & (vavg > 0)
         ret63 = (adj.iloc[i] / adj.iloc[i - 63] - 1)[new_high & loud].dropna()
         return Plan(buys=list(ret63.sort_values(ascending=False, kind="stable").index))
+
+
+class Swing:
+    """G: swing pullback (added after A-F were seen; rules in docs/plans/strategy-g-swing.md).
+    Buy a stock above its 200-day average when Wilder RSI(2) < 10; sell when it closes above its 5-day SMA,
+    on a fixed 2 x ATR stop, or after 10 trading days. Checked every day, fills at the next open."""
+    name = "G: Swing pullback"
+    trailing, stop_mult, max_hold_days = False, 2.0, 10
+    max_positions, ma_days, rsi_below, exit_sma = 5, 200, 10.0, 5
+
+    def __init__(self, universe, cfg, capital=50_000.0):
+        self.universe, self.cfg, self.capital = list(universe), cfg, capital
+        self.position_cap = cfg.risk.max_position_inr
+        self.min_cash = cfg.risk.min_cash_inr
+        self.slippage_pct = cfg.costs.slippage_pct
+        self._cache = None
+
+    def signal_days(self, mkt):
+        return set(mkt.calendar)
+
+    def _indicators(self, mkt):
+        if self._cache is None or self._cache[0] is not mkt.adj:
+            syms = [u for u in self.universe if u in mkt.adj_ff.columns]
+            ff = mkt.adj_ff[syms]
+            self._cache = (mkt.adj, syms, rsi(ff, 2), ff.rolling(self.exit_sma).mean())
+        return self._cache[1:]
+
+    def plan(self, mkt, i, held):
+        if i < self.ma_days:
+            return Plan()
+        syms, r, sma = self._indicators(mkt)
+        real = mkt.adj[syms].iloc[i].notna()                     # act only on real bars, not forward-filled ones
+        above = _above_dma(mkt.adj_ff[syms], i, self.ma_days)
+        cand = real & above & (r.iloc[i] < self.rsi_below) & ~pd.Series([s in held for s in syms], index=syms)
+        buys = list(r.iloc[i][cand].sort_values(kind="stable").index)
+        close = mkt.adj_ff[syms].iloc[i]
+        sells = [s for s in syms if s in held and real[s] and close[s] > sma.iloc[i][s]]
+        return Plan(buys=buys, sells=sells)
 
 
 class ETFRotation:

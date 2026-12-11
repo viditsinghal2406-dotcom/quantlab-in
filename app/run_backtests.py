@@ -19,8 +19,8 @@ from app.data.fetch import ETFS, universe_symbols
 from app.data.validate import clean_basic
 from app.data.yf import YFinanceSource
 from app.market import Market
-from app.metrics import blend_equity, cagr, kill_switch_date, max_drawdown, pnl_by_symbol, sharpe, summarize, worst_month
-from app.strategies import BuyHold, Breakout, ETFRotation, LowVol, Momentum, high_risk_momentum
+from app.metrics import blend_equity, cagr, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
+from app.strategies import BuyHold, Breakout, ETFRotation, LowVol, Momentum, Swing, high_risk_momentum
 
 START, SPLIT = "2016-01-01", "2022-12-31"
 FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year of lookback first
@@ -97,6 +97,7 @@ def run_all(cfg, mkt: Market, end: str):
     out["D / A sleeve alone (3 positions, 25k)"], out["D / C sleeve alone (25k)"] = a_sleeve, c_sleeve
     out["E: Small/mid-cap momentum (HIGH RISK)"] = go(high_risk_momentum(mid_small, cfg))
     out["F: 52-week breakout (HIGH RISK)"] = go(Breakout(n500, cfg))
+    out["G: Swing pullback"] = go(Swing(n100, cfg))          # added after A-F were seen; rules fixed beforehand
     # ablations of A (shown, not adopted)
     out["A without hold buffer"] = go(Momentum(n100, cfg, hold_buffer=False))
     out["A without stops"] = go(Momentum(n100, cfg, stops=False))
@@ -113,6 +114,7 @@ def run_all(cfg, mkt: Market, end: str):
     out["D (cash 6.5% flat)"] = run_d(cfg, m65, end, n100)[0]
     out["E (cash 6.5% flat)"] = go(high_risk_momentum(mid_small, cfg), m65)
     out["F (cash 6.5% flat)"] = go(Breakout(n500, cfg), m65)
+    out["G (cash 6.5% flat)"] = go(Swing(n100, cfg), m65)
     # sensitivity: ETF fills at Yahoo's raw next-day open (thin ETFs print unreliable opens)
     raw = copy.copy(mkt)
     raw.open = mkt.raw_open
@@ -146,6 +148,7 @@ def main(end: str):
         table[name] = {"full": summarize(r, cash),
                        "p1": None if is_full else summarize(r, cash, START, SPLIT),
                        "p2": None if is_full else summarize(r, cash, "2023-01-01", None),
+                       "trips": {"p1": round_trips(r, START, SPLIT), "p2": round_trips(r, "2023-01-01")},
                        "kill_switch": kill_switch_date(r.equity), "rejections": r.rejections, "n_trades": len(r.trades)}
         pnl[name] = pnl_by_symbol(r)
     blends = {}

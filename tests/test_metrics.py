@@ -73,3 +73,20 @@ def test_blend_equity_rebalances_monthly():
     assert out.iloc[3] == pytest.approx(1020.0)
     # 100% in a == the sleeve itself
     assert blend_equity(a, b, 1.0, 100.0).iloc[1] == pytest.approx(110.0)
+
+
+def test_round_trips_pair_buys_with_sells_and_net_of_charges():
+    from app.backtest import Result
+    from app.metrics import round_trips
+    d = pd.Timestamp
+    tr = pd.DataFrame([
+        dict(date=d("2020-01-03"), symbol="A", side="BUY", qty=10, price=100.0, value=1000.0, charges=5.0, slippage=0, reason="signal"),
+        dict(date=d("2020-01-10"), symbol="A", side="SELL", qty=10, price=110.0, value=1100.0, charges=15.0, slippage=0, reason="signal"),
+        dict(date=d("2020-01-04"), symbol="B", side="BUY", qty=10, price=100.0, value=1000.0, charges=5.0, slippage=0, reason="signal"),
+        dict(date=d("2020-01-11"), symbol="B", side="SELL", qty=10, price=90.0, value=900.0, charges=15.0, slippage=0, reason="stop"),
+        dict(date=d("2020-01-12"), symbol="C", side="BUY", qty=10, price=100.0, value=1000.0, charges=5.0, slippage=0, reason="signal")])
+    r = Result("t", eq([1, 1]), tr, 0.0, 0.0, 0.0, {}, 0.0)
+    out = round_trips(r)
+    assert out["n"] == 2 and out["win_rate"] == 0.5                      # C is still open, not counted
+    assert out["avg_net"] == pytest.approx(((1100 - 15 - 1005) / 1005 + (900 - 15 - 1005) / 1005) / 2)
+    assert out["avg_gross"] == pytest.approx((0.10 - 0.10) / 2)

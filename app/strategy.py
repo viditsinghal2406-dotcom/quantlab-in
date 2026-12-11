@@ -105,3 +105,12 @@ def decide(rank_list: list[str], passing: set[str], held: set[str], market_ok: b
             if s in passing and s not in held and not (veto and veto(s)):
                 buys.append(s)
     return Decision(buys=buys, sells=sells, holds=holds)
+
+
+def rsi(adj: pd.DataFrame, n: int = 2) -> pd.DataFrame:
+    """Wilder RSI per column on adjusted closes (smoothing alpha = 1/n, seeded from the first change)."""
+    d = adj.diff()
+    gain = d.clip(lower=0).where(d.notna())
+    loss = (-d).clip(lower=0).where(d.notna())
+    ag, al = gain.ewm(alpha=1 / n, adjust=False).mean(), loss.ewm(alpha=1 / n, adjust=False).mean()
+    return 100 - 100 / (1 + ag / al)

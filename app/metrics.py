@@ -88,3 +88,25 @@ def blend_equity(eq_a: pd.Series, eq_b: pd.Series, w_a: float, capital: float) -
         v = a + b
         out.append(v)
     return pd.Series(out, index=idx)
+
+
+def round_trips(result, start=None, end=None) -> dict:
+    """Pair each BUY with the next SELL of the same symbol. Returns count, win rate, average net and gross return
+    per round trip (net = after the trade's charges; slippage is already in the fill prices)."""
+    t = result.trades.sort_values("date", kind="stable")
+    if start is not None:
+        t = t[t.date >= start]
+    if end is not None:
+        t = t[t.date <= end]
+    open_buy, rets, gross = {}, [], []
+    for r in t.itertuples():
+        if r.side == "BUY":
+            open_buy[r.symbol] = r
+        elif r.symbol in open_buy:
+            b = open_buy.pop(r.symbol)
+            cost = b.value + b.charges
+            rets.append((r.value - r.charges - cost) / cost)
+            gross.append(r.value / b.value - 1)
+    n = len(rets)
+    return {"n": n, "win_rate": sum(x > 0 for x in rets) / n if n else math.nan,
+            "avg_net": sum(rets) / n if n else math.nan, "avg_gross": sum(gross) / n if n else math.nan}
