@@ -97,6 +97,17 @@ def test_high_risk_momentum_parameters_and_liquidity_filter():
     assert plan.buys == ["LIQ"]
 
 
+def test_buy_and_hold_enters_once_on_the_first_month_end_and_never_sells():
+    from app.strategies import BuyHold
+    mkt = market({"NIFTYBEES": frame(120)})
+    s = BuyHold("NIFTYBEES", CFG, start=pd.Timestamp("2020-01-10"))
+    days = s.signal_days(mkt)
+    assert [d.strftime("%Y-%m-%d") for d in days] == ["2020-01-31"]       # first month-end on/after the start
+    res = run(s, mkt, 0, 119, CFG)
+    assert list(res.trades.side) == ["BUY"] and res.trades.iloc[0]["symbol"] == "NIFTYBEES"
+    assert s.charge_kind("NIFTYBEES") == "etf_equity" and s.max_positions == 1
+
+
 # ---- engine: trailing stop ratchets up; time exit -------------------------------------------------
 def test_trailing_stop_only_moves_up():
     close = np.full(80, 100.0); close[30:50] = np.linspace(100, 120, 20); close[50:] = 115.0

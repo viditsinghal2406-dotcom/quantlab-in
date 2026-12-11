@@ -59,6 +59,52 @@ def test_clean_drops_zero_volume_and_non_calendar_rows():
     assert len(clean(df)) == 9                # without a calendar only zero-volume rows go
 
 
+def _split_frame(drop=0.25, vol_mult=4.0, rebound=False, n=60, at=30):
+    df = _frame(n)
+    df.loc[df.index[at]:, ["open", "high", "low", "close", "adj_close"]] *= drop
+    df.loc[df.index[at]:, "volume"] = 1000 * vol_mult
+    if rebound:
+        df.loc[df.index[at + 3]:, ["open", "high", "low", "close", "adj_close"]] /= drop
+    return df
+
+
+def test_unadjusted_4_to_1_split_is_repaired():
+    from app.data.validate import fix_unadjusted_splits
+    out, events = fix_unadjusted_splits(_split_frame(0.25, 4.0), "XYZ")
+    assert len(events) == 1 and events[0][1] == 4
+    assert out["close"].round(6).nunique() == 1 and out["close"].iloc[0] == pytest.approx(25.0)   # history divided by 4
+    assert out["adj_close"].iloc[0] == pytest.approx(25.0)
+    assert out["volume"].iloc[0] == pytest.approx(4000)                                          # earlier volume x4
+
+
+def test_real_crash_that_rebounds_or_non_integer_drop_is_not_touched():
+    from app.data.validate import fix_unadjusted_splits
+    for df in (_split_frame(0.25, 4.0, rebound=True),            # rebounds within days: a crash, not a split
+               _split_frame(0.40, 2.5),                          # 2.5x is not a split ratio (demerger-like)
+               _split_frame(0.25, 1.0)):                         # no volume jump
+        out, events = fix_unadjusted_splits(df, "XYZ")
+        assert events == [] and out["close"].equals(df["close"])
+
+
+def test_clean_can_keep_zero_volume_rows_for_etfs():
+    from app.data.validate import clean
+    df = _frame(10)
+    df["volume"] = 0                          # Yahoo reports no volume for LIQUIDBEES before mid-2023
+    assert len(clean(df)) == 0
+    assert len(clean(df, drop_zero_volume=False)) == 10
+
+
+def test_market_keeps_zero_volume_bars_for_listed_symbols():
+    from tests.helpers import frame, market
+    from app.market import Market
+    etf = frame(30); etf["volume"] = 0.0
+    idx = frame(30)
+    m = Market.from_frames({"LIQUIDBEES": etf, "^NSEI": idx}, "^NSEI", keep_zero_volume={"LIQUIDBEES"})
+    assert m.adj["LIQUIDBEES"].notna().all()
+    m2 = Market.from_frames({"LIQUIDBEES": etf, "^NSEI": idx}, "^NSEI")
+    assert m2.adj["LIQUIDBEES"].isna().all()
+
+
 def test_clean_drops_one_day_price_glitch_but_keeps_real_level_shift():
     from app.data.validate import clean
     df = _frame(40)

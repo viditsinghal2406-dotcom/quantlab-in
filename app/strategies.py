@@ -141,6 +141,28 @@ class ETFRotation:
         return Plan(buys=[] if target in held else [target], sells=[h for h in held if h != target])
 
 
+class BuyHold:
+    """Benchmark: buy one ETF on the first month-end on/after `start` and hold. Same costs and fills as the strategies."""
+    max_positions, stop_mult, trailing, max_hold_days = 1, None, False, None
+
+    def __init__(self, symbol, cfg, start, capital=50_000.0, min_cash=None):
+        self.symbol, self.start, self.capital, self.cfg = symbol, pd.Timestamp(start), capital, cfg
+        self.name = f"{symbol} buy & hold"
+        self.min_cash = cfg.risk.min_cash_inr if min_cash is None else min_cash
+        self.position_cap = capital - self.min_cash
+        self.slippage_pct = cfg.costs.slippage_pct
+
+    def charge_kind(self, symbol):
+        return ETFRotation._kinds[symbol]
+
+    def signal_days(self, mkt):
+        later = sorted(d for d in month_end_days(mkt.calendar) if d >= self.start)
+        return {later[0]} if later else set()
+
+    def plan(self, mkt, i, held):
+        return Plan(buys=[] if self.symbol in held else [self.symbol])
+
+
 class LowVol(_StockStrategy):
     """B: the calmest stocks (lowest 1-year daily volatility) that are above their 200-DMA. No market filter."""
     name = "B: Low volatility"

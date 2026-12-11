@@ -23,9 +23,11 @@ class Market:
         self._atr: dict[str, pd.Series] = {}
 
     @classmethod
-    def from_frames(cls, frames: dict, calendar_symbol: str = "^NSEI", cash_rate=None) -> "Market":
+    def from_frames(cls, frames: dict, calendar_symbol: str = "^NSEI", cash_rate=None,
+                    keep_zero_volume=()) -> "Market":
         calendar = frames[calendar_symbol].index
-        cleaned = {s: (df if s == calendar_symbol else clean(df, calendar)) for s, df in frames.items()}
+        cleaned = {s: (df if s == calendar_symbol else clean(df, calendar, drop_zero_volume=s not in keep_zero_volume))
+                   for s, df in frames.items()}
         cols = ["open", "high", "low", "close", "adj_close", "volume"]
         wide = {c: pd.DataFrame({s: df[c] for s, df in cleaned.items()}).reindex(calendar) for c in cols}
         if cash_rate is None:

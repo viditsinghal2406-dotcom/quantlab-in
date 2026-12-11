@@ -1,0 +1,61 @@
+"""Performance metrics from a daily equity curve."""
+import math
+
+import pandas as pd
+
+
+def cagr(equity: pd.Series) -> float:
+    days = (equity.index[-1] - equity.index[0]).days
+    return float((equity.iloc[-1] / equity.iloc[0]) ** (365.25 / days) - 1) if days > 0 else math.nan
+
+
+def max_drawdown(equity: pd.Series) -> float:
+    return float((equity / equity.cummax() - 1).min())
+
+
+def sharpe(equity: pd.Series, cash_rate: pd.Series) -> float:
+    """Annualised Sharpe of daily returns in EXCESS of the cash rate (the same series credited to idle cash)."""
+    r = equity.pct_change().dropna()
+    ex = r - cash_rate.reindex(r.index).fillna(0.0)
+    sd = ex.std(ddof=1)
+    return float(ex.mean() / sd * math.sqrt(252)) if sd and not math.isnan(sd) and sd > 1e-12 else math.nan
+
+
+def _monthly(equity: pd.Series) -> pd.Series:
+    m = equity.groupby(equity.index.to_period("M")).last()
+    return pd.concat([pd.Series([equity.iloc[0]]), m], ignore_index=True).pct_change().dropna().set_axis(m.index)
+
+
+def worst_month(equity: pd.Series) -> float:
+    return float(_monthly(equity).min())
+
+
+def yearly(equity: pd.Series) -> pd.DataFrame:
+    """Calendar-year return and max drawdown within the year."""
+    rows, prev = {}, equity.iloc[0]
+    for year, e in equity.groupby(equity.index.year):
+        rows[year] = {"return": e.iloc[-1] / prev - 1, "max_dd": max_drawdown(e)}
+        prev = e.iloc[-1]
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def kill_switch_date(equity: pd.Series, drawdown: float = 0.15):
+    """First date the equity is `drawdown` or more below its running peak (when the kill switch would have tripped)."""
+    hit = equity <= equity.cummax() * (1 - drawdown) + 1e-9
+    return hit.index[hit.argmax()] if hit.any() else None
+
+
+def summarize(result, cash_rate: pd.Series, start=None, end=None) -> dict:
+    """Metrics for one backtest Result, optionally restricted to a sub-period (same continuous run)."""
+    e = result.equity.loc[start:end]
+    tr = result.trades
+    if start is not None or end is not None:
+        tr = tr[(tr.date >= e.index[0]) & (tr.date <= e.index[-1])]
+    years = max((e.index[-1] - e.index[0]).days / 365.25, 1e-9)
+    costs = float(tr["charges"].sum() + tr["slippage"].sum())
+    return {
+        "cagr": cagr(e), "max_dd": max_drawdown(e), "sharpe": sharpe(e, cash_rate), "worst_month": worst_month(e),
+        "trades_per_year": len(tr) / years, "charges": float(tr["charges"].sum()),
+        "slippage": float(tr["slippage"].sum()), "total_costs": costs,
+        "cost_drag_pct_per_year": costs / float(e.mean()) / years * 100, "end_value": float(e.iloc[-1]),
+    }
