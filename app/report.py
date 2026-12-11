@@ -1,0 +1,301 @@
+"""Build output/backtest_report.html from output/results.pkl.
+
+Usage: python -m app.report
+"""
+import html
+import json
+import math
+import pickle
+from pathlib import Path
+
+import pandas as pd
+
+from app.config import ROOT
+from app.metrics import yearly
+
+BENCH = "Benchmark: NIFTYBEES buy & hold"
+MAIN = ["A: Momentum", "B: Low volatility", "C: ETF rotation", "D: Blend (50% A, 50% C)",
+        "E: Small/mid-cap momentum (HIGH RISK)", "F: 52-week breakout (HIGH RISK)"]
+SLOT = {"A": "#257de0", "B": "#f47230", "C": "#00b894", "D": "#f2a600", "E": "#ee7fac", "F": "#008a17"}
+P1, P2 = "2016-2022", "2023-latest"
+e = html.escape
+
+
+def pct(x, d=1):
+    return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x * 100:.{d}f}%"
+
+
+def num(x, d=2):
+    return "n/a" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{d}f}"
+
+
+def rupees(x):
+    return f"₹{x:,.0f}"
+
+
+def recommendation(table):
+    """Section 3b rule: rank A-F by 2016-2022 Sharpe after costs; must beat the benchmark's; confirm on 2023-latest."""
+    b1, b2 = table[BENCH]["p1"]["sharpe"], table[BENCH]["p2"]["sharpe"]
+    ranked = sorted(MAIN, key=lambda n: -table[n]["p1"]["sharpe"])
+    beat = [n for n in ranked if table[n]["p1"]["sharpe"] > b1]
+    out = {"b1": b1, "b2": b2, "ranked": ranked, "beat": beat}
+    if not beat:
+        out["verdict"] = "STOP"
+        return out
+    out["winner"] = beat[0]
+    out["winner_confirmed"] = table[beat[0]]["p2"]["sharpe"] > b2
+    low = [n for n in beat if "HIGH RISK" not in n]
+    out["best_low_risk"] = low[0] if low else None
+    out["low_confirmed"] = bool(low) and table[low[0]]["p2"]["sharpe"] > b2
+    out["verdict"] = "RULE"
+    return out
+
+
+# ---------------------------------------------------------------- charts
+def line_panel(name, color, strat, bench, w=360, h=210):
+    ml, mr, mt, mb = 40, 10, 14, 24
+    s = strat.groupby(strat.index.to_period("M")).last()
+    b = bench.groupby(bench.index.to_period("M")).last()
+    s, b = s / s.iloc[0] * 100, b / b.iloc[0] * 100
+    lo, hi = min(s.min(), b.min(), 100) * 0.9, max(s.max(), b.max()) * 1.1
+    ll, lh = math.log(lo), math.log(hi)
+    n = len(s)
+    X = lambda i: ml + (w - ml - mr) * i / (n - 1)
+    Y = lambda v: mt + (h - mt - mb) * (1 - (math.log(v) - ll) / (lh - ll))
+    path = lambda ser: " ".join(f"{'M' if i == 0 else 'L'}{X(i):.1f},{Y(v):.1f}" for i, v in enumerate(ser.values))
+    ticks = [t for t in (25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800) if lo <= t <= hi]
+    yrs = [(i, p.year) for i, p in enumerate(s.index) if p.month == 1 and p.year % 2 == 0]
+    g = "".join(f'<line x1="{ml}" x2="{w - mr}" y1="{Y(t):.1f}" y2="{Y(t):.1f}" class="grid"/><text x="{ml - 5}" y="{Y(t) + 3:.1f}" class="tick" text-anchor="end">{t}</text>' for t in ticks)
+    g += "".join(f'<text x="{X(i):.1f}" y="{h - 8}" class="tick" text-anchor="middle">{y}</text>' for i, y in yrs)
+    data = {"x": [X(i) for i in range(n)], "labels": [str(p) for p in s.index],
+            "s": [round(v, 1) for v in s.values], "b": [round(v, 1) for v in b.values], "name": name}
+    return (f'<figure class="panel"><figcaption>{e(name)}</figcaption>'
+            f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{e(name)} versus NIFTYBEES, indexed to 100, log scale" data-panel=\'{json.dumps(data)}\'>'
+            f'{g}<path d="{path(b)}" fill="none" stroke="var(--bench)" stroke-width="2"/>'
+            f'<path d="{path(s)}" fill="none" stroke="{color}" stroke-width="2"/>'
+            f'<text x="{X(n - 1) - 4:.1f}" y="{Y(s.iloc[-1]) + (-6 if s.iloc[-1] >= b.iloc[-1] else 13):.1f}" class="lab" text-anchor="end" fill="var(--ink)">{s.iloc[-1]:,.0f}</text>'
+            f'<text x="{X(n - 1) - 4:.1f}" y="{Y(b.iloc[-1]) + (13 if s.iloc[-1] >= b.iloc[-1] else -6):.1f}" class="lab" text-anchor="end" fill="var(--ink2)">{b.iloc[-1]:,.0f}</text>'
+            f'<line class="cross" y1="{mt}" y2="{h - mb}" x1="0" x2="0" visibility="hidden"/></svg></figure>')
+
+
+def sharpe_bars(table, w=720, h=260):
+    names = [BENCH] + MAIN
+    short = ["NIFTYBEES"] + [n.split(":")[0] + (" ⚠" if "HIGH" in n else "") for n in MAIN]
+    vals = [(table[n]["p1"]["sharpe"], table[n]["p2"]["sharpe"]) for n in names]
+    ml, mr, mt, mb = 36, 10, 20, 34
+    lo, hi = min(-0.4, min(min(v) for v in vals) - 0.1), max(v for p in vals for v in p) + 0.25
+    Y = lambda v: mt + (h - mt - mb) * (1 - (v - lo) / (hi - lo))
+    gw = (w - ml - mr) / len(names)
+    bw = gw * 0.30
+    out = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Sharpe ratio by strategy, two periods">']
+    for t in [x / 2 for x in range(int(lo * 2) - 1, int(hi * 2) + 2)]:
+        if lo <= t <= hi:
+            out.append(f'<line x1="{ml}" x2="{w - mr}" y1="{Y(t):.1f}" y2="{Y(t):.1f}" class="{"axis" if t == 0 else "grid"}"/><text x="{ml - 5}" y="{Y(t) + 3:.1f}" class="tick" text-anchor="end">{t:.1f}</text>')
+    for i, (n, (a, b)) in enumerate(zip(short, vals)):
+        x0 = ml + gw * i + gw * 0.18
+        for j, (v, col, per) in enumerate(((a, "var(--p1)", P1), (b, "var(--p2)", P2))):
+            x = x0 + j * (bw + 2)
+            y0, y1 = Y(0), Y(v)
+            top, height = min(y0, y1), abs(y1 - y0)
+            out.append(f'<rect x="{x:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(height, 1):.1f}" fill="{col}" rx="3"><title>{e(n)} {per}: Sharpe {v:.2f}</title></rect>')
+            ty = top - 4 if v >= 0 else top + height + 11
+            out.append(f'<text x="{x + bw / 2:.1f}" y="{ty:.1f}" class="lab" text-anchor="middle">{v:.2f}</text>')
+        out.append(f'<text x="{x0 + bw:.1f}" y="{h - 14}" class="tick" text-anchor="middle">{e(n)}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- tables
+def metric_table(table, key):
+    rows = ["<tr><th>Strategy</th><th>CAGR</th><th>Max drawdown</th><th>Sharpe*</th><th>Worst month</th><th>Trades / yr</th>"
+            "<th>Total costs</th><th>Cost drag / yr</th><th>Turnover / yr</th><th>Invested</th></tr>"]
+    for n in [BENCH] + MAIN:
+        s = table[n][key]
+        cls = ' class="bench"' if n == BENCH else ""
+        rows.append(f"<tr{cls}><td>{e(n)}</td><td>{pct(s['cagr'])}</td><td>{pct(s['max_dd'])}</td><td>{num(s['sharpe'])}</td>"
+                    f"<td>{pct(s['worst_month'])}</td><td>{s['trades_per_year']:.1f}</td><td>{rupees(s['total_costs'])}</td>"
+                    f"<td>{s['cost_drag_pct_per_year']:.2f}%</td><td>{s['turnover_per_year']:.1f}×</td><td>{pct(s['exposure'], 0)}</td></tr>")
+    return "<table>" + "".join(rows) + "</table>"
+
+
+def year_table(results):
+    names = [BENCH] + MAIN
+    ys = {n: yearly(results[n].equity) for n in names}
+    years = sorted(set().union(*[set(y.index) for y in ys.values()]))
+    head = "<tr><th>Year</th>" + "".join(f"<th>{e(n.split(':')[0] if n != BENCH else 'NIFTYBEES')}</th>" for n in names) + "</tr>"
+    body = ""
+    for y in years:
+        cells = ""
+        for n in names:
+            v = ys[n]["return"].get(y)
+            cells += f"<td>{'' if v is None else pct(v)}</td>"
+        body += f"<tr><td>{y}</td>{cells}</tr>"
+    return f"<table>{head}{body}</table>"
+
+
+def small_table(rows, header):
+    h = "<tr>" + "".join(f"<th>{e(c)}</th>" for c in header) + "</tr>"
+    b = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+    return f"<table>{h}{b}</table>"
+
+
+def concentration(pnl, name):
+    p = pnl[name]
+    gains = p[p > 0]
+    top3 = gains.head(3)
+    total = p.sum()
+    return (name, rupees(total), ", ".join(f"{s} {rupees(v)}" for s, v in top3.items()),
+            pct(top3.sum() / gains.sum(), 0) if gains.sum() else "n/a")
+
+
+# ---------------------------------------------------------------- page
+CSS = """
+:root{--bg:#fff;--ink:#191919;--ink2:#666;--grid:#e6e6e6;--bench:#8a8a8a;--p1:#257de0;--p2:#f47230;--warn:#fff4e5;--warnb:#f2a600}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#333;--bench:#8a8a8a;--p1:#338ced;--p2:#e76624;--warn:#2b2418;--warnb:#d28e05}}
+body{font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;background:var(--bg);color:var(--ink)}
+h1{font-size:26px;margin:0 0 4px}h2{margin:34px 0 8px;font-size:20px;border-bottom:1px solid var(--grid);padding-bottom:4px}h3{margin:20px 0 6px;font-size:16px}
+.sub{color:var(--ink2)}.box{background:var(--warn);border-left:4px solid var(--warnb);padding:10px 14px;margin:14px 0;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0 4px}th,td{padding:5px 8px;border-bottom:1px solid var(--grid);text-align:right}
+th:first-child,td:first-child{text-align:left}th{font-weight:600;color:var(--ink2)}tr.bench td{font-weight:600}
+.panels{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}.panel{margin:0}
+figcaption{font-weight:600;font-size:13px;margin-bottom:2px}svg{width:100%;height:auto;display:block}
+.grid{stroke:var(--grid);stroke-width:1}.axis{stroke:var(--ink2);stroke-width:1}.tick{font-size:10px;fill:var(--ink2)}.lab{font-size:10px;fill:var(--ink)}
+.cross{stroke:var(--ink2);stroke-width:1}.legend span{display:inline-block;margin-right:16px}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#tip{position:fixed;pointer-events:none;background:var(--bg);color:var(--ink);border:1px solid var(--grid);border-radius:4px;padding:5px 8px;font-size:12px;display:none;box-shadow:0 2px 6px #0003}
+small{color:var(--ink2)}ul{margin:6px 0 6px 20px;padding:0}li{margin:3px 0}
+"""
+
+JS = """
+const tip=document.getElementById('tip');
+document.querySelectorAll('svg[data-panel]').forEach(svg=>{const d=JSON.parse(svg.dataset.panel),c=svg.querySelector('.cross');
+svg.addEventListener('mousemove',ev=>{const r=svg.getBoundingClientRect(),x=(ev.clientX-r.left)*svg.viewBox.baseVal.width/r.width;
+let i=0,b=1e9;d.x.forEach((v,k)=>{if(Math.abs(v-x)<b){b=Math.abs(v-x);i=k}});c.setAttribute('x1',d.x[i]);c.setAttribute('x2',d.x[i]);c.setAttribute('visibility','visible');
+tip.style.display='block';tip.style.left=(ev.clientX+12)+'px';tip.style.top=(ev.clientY+12)+'px';
+tip.innerHTML='<b>'+d.labels[i]+'</b><br>'+d.name.split(':')[0]+': '+d.s[i]+'<br>NIFTYBEES: '+d.b[i]+'<br><small>index, start = 100</small>'});
+svg.addEventListener('mouseleave',()=>{c.setAttribute('visibility','hidden');tip.style.display='none'})});
+"""
+
+
+def build(path: Path | None = None) -> Path:
+    path = path or Path(ROOT) / "output" / "results.pkl"
+    D = pickle.load(open(path, "rb"))
+    table, results, pnl = D["table"], D["results"], D["pnl"]
+    rec = recommendation(table)
+    T = table
+    B1, B2 = T[BENCH]["p1"], T[BENCH]["p2"]
+
+    # ---- verdict text (every number comes from the table)
+    if rec["verdict"] == "STOP":
+        verdict = (f"<b>STOP.</b> No strategy A-F beat NIFTYBEES on after-cost Sharpe in {P1} "
+                   f"({num(rec['b1'])}). Nothing further should be built until you decide what to do.")
+    else:
+        w = rec["winner"]
+        parts = [f"By the rule in the brief (rank A-F by after-cost Sharpe on {P1}, must beat NIFTYBEES's {num(rec['b1'])}), "
+                 f"the winner is <b>{e(w)}</b> with Sharpe {num(T[w]['p1']['sharpe'])}. "
+                 f"Strategies that beat the benchmark in {P1}: " + ", ".join(f"{e(n.split(':')[0])} ({num(T[n]['p1']['sharpe'])})" for n in rec["beat"]) + "."]
+        parts.append(f"Confirmation on {P2} (unchanged rules, benchmark {num(rec['b2'])}): {e(w.split(':')[0])} = {num(T[w]['p2']['sharpe'])} "
+                     f"({'confirmed' if rec['winner_confirmed'] else '<b>NOT confirmed</b>'}).")
+        if "HIGH RISK" in w and rec["best_low_risk"]:
+            lr = rec["best_low_risk"]
+            parts.append(f"Because the winner is HIGH RISK, the brief caps it at ₹10,000 and puts the rest (₹40,000) in the best lower-risk strategy "
+                         f"on {P1}: <b>{e(lr)}</b> (Sharpe {num(T[lr]['p1']['sharpe'])}). On {P2} that strategy scored {num(T[lr]['p2']['sharpe'])} vs the benchmark's {num(rec['b2'])} "
+                         f"({'confirmed' if rec['low_confirmed'] else '<b>NOT confirmed</b>'}).")
+        verdict = " ".join(parts)
+
+    sens_rows = []
+    for k in ("A", "B", "C", "D", "E", "F"):
+        base = next(n for n in MAIN if n.startswith(k + ":"))
+        s65 = T[f"{k} (cash 6.5% flat)"]
+        sens_rows.append([e(base), num(T[base]["p1"]["sharpe"]), num(s65["p1"]["sharpe"]), num(T[base]["p2"]["sharpe"]), num(s65["p2"]["sharpe"])])
+    sens_rows.append(["NIFTYBEES", num(B1["sharpe"]), num(T["Benchmark (cash 6.5% flat)"]["p1"]["sharpe"]), num(B2["sharpe"]), num(T["Benchmark (cash 6.5% flat)"]["p2"]["sharpe"])])
+    rank65 = sorted(MAIN, key=lambda n: -T[f"{n.split(':')[0]} (cash 6.5% flat)"]["p1"]["sharpe"])
+    pick_changes = rank65[0] != rec["ranked"][0]
+
+    abl = []
+    for n in ["A: Momentum", "A without hold buffer", "A without stops", "A without buffer or stops", "A (fixed Rs10k cap)"]:
+        abl.append([e(n)] + [x for per in ("p1", "p2") for x in (pct(T[n][per]["cagr"]), pct(T[n][per]["max_dd"]), num(T[n][per]["sharpe"]),
+                                                              f"{T[n][per]['trades_per_year']:.0f}", pct(T[n][per]["exposure"], 0))])
+    fixed_e = ["E: Small/mid-cap momentum (HIGH RISK)", "E (fixed cap)"]
+    abl_e = [[e(n)] + [x for per in ("p1", "p2") for x in (pct(T[n][per]["cagr"]), pct(T[n][per]["max_dd"]), num(T[n][per]["sharpe"]),
+                                                          f"{T[n][per]['trades_per_year']:.0f}", pct(T[n][per]["exposure"], 0))] for n in fixed_e]
+
+    conc = [concentration(pnl, n) for n in ["A: Momentum", "D / A sleeve alone (3 positions, 25k)", "E: Small/mid-cap momentum (HIGH RISK)",
+                                             "F: 52-week breakout (HIGH RISK)"]]
+    ks = [[e(n), str(T[n]["kill_switch"].date()) if T[n]["kill_switch"] is not None else "never",
+           "; ".join(f"{k}: {v}" for k, v in T[n]["rejections"].items()) or "none"] for n in [BENCH] + MAIN]
+
+    bench_eq = results[BENCH].equity
+    panels = "".join(line_panel(n, SLOT[n[0]], results[n].equity, bench_eq) for n in MAIN)
+    full = [T["C: ETF rotation (full history, 2010+)"]["full"], T["Benchmark: NIFTYBEES (full history, 2010+)"]["full"]]
+    ev = ", ".join(f"{s} 1:{k} on {d}" for s, d, k in D["split_events"]) or "none"
+
+    doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>India momentum system: backtest report</title>
+<style>{CSS}</style></head><body>
+<h1>Backtest report: six rules-based strategies vs NIFTYBEES</h1>
+<div class="sub">Data to {e(D['end'])}. Start ₹50,000 (E and F: ₹10,000). Zerodha delivery charges checked 2026-12-11. Research only, <b>not financial advice</b>; no returns are guaranteed.</div>
+<div class="box"><b>Read this first.</b>
+<ul><li><b>Survivorship bias.</b> Universes are today's index members (Nifty 100, Midcap 150, Smallcap 250, Nifty 500). Stocks that collapsed or were dropped are missing, so every stock result is flattered. For <b>E and F (HIGH RISK)</b> the bias is much larger: real results would likely be worse than shown.</li>
+<li><b>The TradingAgents veto is not backtested</b> (an LLM has seen what happened after past dates). It is measured forward in paper mode.</li>
+<li><b>Seven years is short.</b> A Sharpe measured over seven years has a standard error of roughly 0.3-0.4, so gaps of 0.1-0.2 between strategies are within noise.</li>
+<li>*Sharpe is on daily returns <i>in excess of the cash rate</i> (LIQUIDBEES return), the same rate idle cash earns.</li></ul></div>
+
+<h2>Verdict</h2><div class="box">{verdict}</div>
+<p>{('Does the 6.5% flat cash sensitivity change the pick? ' + ('<b>Yes</b>: the top-ranked strategy changes.' if pick_changes else 'No, the top-ranked strategy on 2016-2022 is the same.'))}
+Before you act on this, note three decisions only you can make: (1) strategies C and D hold one ETF above the ₹10,000 per-position cap from section 2; (2) E + D together would be up to 7 open positions against the maximum of 5; (3) E and F are HIGH RISK.</p>
+
+<h2>Sharpe ratio after costs</h2>
+<div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span><span>⚠ = HIGH RISK</span></div>
+{sharpe_bars(T)}
+
+<h2>Comparison table: {P1} (selection period)</h2>{metric_table(T, 'p1')}
+<h2>Comparison table: {P2} (confirmation, rules unchanged)</h2>{metric_table(T, 'p2')}
+<small>Costs = Zerodha charges + slippage (0.1% per side; 0.4% for E and F). "Invested" = average share of equity in positions. Kill switch (15% below peak) is not simulated; see the table further down for when it would have tripped.</small>
+
+<h2>Growth of ₹100 vs NIFTYBEES (log scale, grey = NIFTYBEES)</h2>
+<div class="legend"><span>Hover a chart for values. E and F are HIGH RISK and survivorship-biased.</span></div>
+<div class="panels">{panels}</div>
+
+<h2>Year by year (calendar-year return)</h2>{year_table(results)}
+
+<h2>What each piece of A adds (shown, not adopted)</h2>
+{small_table(abl, ['Variant', f'{P1} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested', f'{P2} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested'])}
+<p><small>Removing the stops or the hold buffer looks better in some periods and worse in others. With a Sharpe standard error of 0.3-0.4 these differences are not evidence; the rules were not changed to fit them.</small></p>
+
+<h2>Simulation correction applied to every strategy</h2>
+<p>Position limits are rupee amounts (₹10,000 for A and B, one third of the sleeve for E and F). If they stay fixed while equity grows, gains pile up as idle cash and the strategy turns into a cash fund. The backtest therefore scales each strategy's limits and cash floor with its current equity (a 20% position stays 20%). This is a correction to how the simulation sizes buys, applied identically to all strategies, not a tuned parameter. The literal fixed-rupee version is shown for comparison:</p>
+{small_table(abl_e, ['Variant', f'{P1} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested', f'{P2} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested'])}
+
+<h2>Sensitivity: idle cash earning a flat 6.5% instead of LIQUIDBEES</h2>
+{small_table(sens_rows, ['Strategy', f'Sharpe {P1} (LIQUIDBEES)', f'Sharpe {P1} (6.5%)', f'Sharpe {P2} (LIQUIDBEES)', f'Sharpe {P2} (6.5%)'])}
+<p><small>LIQUIDBEES returned only about 3.6% a year in Yahoo's adjusted data, below true overnight rates, so the 6.5% rows are the higher-cash-rate view.</small></p>
+
+<h2>How concentrated is the profit?</h2>
+{small_table(conc, ['Strategy', 'Total net P&L', 'Top three profit names', 'Share of all gains'])}
+<p><small>If two or three names supply most of the gain, the result depends on having held them, which survivorship bias makes more likely. D's edge comes from its 3-stock A sleeve, whose {P1} Sharpe is {num(T['D / A sleeve alone (3 positions, 25k)']['p1']['sharpe'])} but whose {P2} Sharpe is {num(T['D / A sleeve alone (3 positions, 25k)']['p2']['sharpe'])}; its ETF sleeve C had a {P1} CAGR of {pct(T['D / C sleeve alone (25k)']['p1']['cagr'])}.</small></p>
+
+<h2>ETF rotation on each ETF's full history (2010 onward)</h2>
+{small_table([['C: ETF rotation', pct(full[0]['cagr']), pct(full[0]['max_dd']), num(full[0]['sharpe']), pct(full[0]['worst_month']), rupees(full[0]['total_costs'])],
+              ['NIFTYBEES buy & hold', pct(full[1]['cagr']), pct(full[1]['max_dd']), num(full[1]['sharpe']), pct(full[1]['worst_month']), rupees(full[1]['total_costs'])]],
+             ['Strategy', 'CAGR', 'Max drawdown', 'Sharpe', 'Worst month', 'Total costs'])}
+<p><small>Yahoo's ETF history starts on 2009-01-02, so that is as far back as it goes.</small></p>
+
+<h2>Kill switch and rejected orders</h2>
+{small_table(ks, ['Strategy', 'First date equity was 15% below its peak', 'Orders rejected by the risk module (count)'])}
+
+<h2>Data notes and limits</h2>
+<ul>
+<li><b>Prices:</b> Yahoo Finance, daily bars from mid-2014. Signals use dividend-adjusted closes; fills use the next day's open. Share counts use Yahoo's split-adjusted prices, so for stocks that split later the affordability check is approximate.</li>
+<li><b>Repaired:</b> unadjusted stock splits ({e(ev)}); two-day bad ticks in NIFTYBEES and GOLDBEES (2019-12-19/20); zero-volume filler rows; LIQUIDBEES has no volume before mid-2023 so those bars are kept; LIQUIDBEES has no dividend records for the last {D['cash_gap']['days'] if D['cash_gap'] else 0} trading days, so its cash rate is extended at the trailing-year average ({(D['cash_gap']['daily_rate'] * 252 * 100) if D['cash_gap'] else 0:.1f}% a year).</li>
+<li><b>Not repaired:</b> demergers and similar events that show as one-day falls (VEDL, TMPV, HEGAM, JSL, J&amp;KBANK, ABREL, PATANJALI); BAGMANE has no data and is excluded.</li>
+<li><b>Order cap:</b> "max 10 orders a day" is read as: sells and stop orders are never blocked but count; a buy needs room for itself plus its stop order. Buys held back by the cap are retried the next trading day.</li>
+<li><b>ETF costs:</b> gold and liquid ETFs pay no STT; equity ETFs pay 0.001% on sales only (Zerodha support pages, read 2026-12-11). Other ETF charge lines use the equity rates.</li>
+<li>Every figure here is reproduced by <code>python -m app.run_backtests</code> then <code>python -m app.report</code>.</li>
+</ul>
+<div id="tip"></div><script>{JS}</script></body></html>"""
+    out = Path(ROOT) / "output" / "backtest_report.html"
+    out.write_text(doc, encoding="utf-8")
+    return out
+
+
+if __name__ == "__main__":
+    print(build())
