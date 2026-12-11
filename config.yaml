@@ -1,0 +1,29 @@
+# All tunables. Secrets live in .env only.
+mode: paper            # paper | signal | live  (live also needs --i-understand-this-uses-real-money)
+
+strategy:
+  ma_days: 200
+  lookback_days: 252   # 12 months of trading days
+  skip_days: 21        # skip most recent month (12-1)
+  max_positions: 5
+  buffer_rank: 15
+  atr_days: 14
+  atr_stop_mult: 2.5
+
+risk:
+  capital_inr: 50000
+  max_positions: 5
+  max_position_inr: 10000
+  min_cash_inr: 2500
+  kill_switch_drawdown: 0.15
+  max_orders_per_day: 10
+  fat_finger_pct: 0.03
+  high_risk_max_capital: 10000
+
+costs:
+  slippage_pct: 0.001  # per side; E and F use 0.004
+  # Zerodha charges are added in Phase 2 with the date checked.
+
+data:
+  cache_dir: data_cache
+  history_start: "2014-07-01"
