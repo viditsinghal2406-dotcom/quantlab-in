@@ -1,7 +1,8 @@
 """Pure strategy functions: indicators, scoring, filters, ranking, rebalance decision. No I/O."""
 import math
+from dataclasses import dataclass, field
+from typing import Callable
 
-import numpy as np
 import pandas as pd
 
 
@@ -38,3 +39,58 @@ def momentum_score(adj_close: pd.Series, asof, lookback: int = 252, skip: int = 
     if not vol or math.isnan(vol):
         return math.nan
     return float((window.iloc[-1] / window.iloc[0] - 1) / vol)
+
+
+def _above_ma(close: pd.Series, asof, ma_days: int) -> bool:
+    s = close.loc[:asof]
+    if len(s) < ma_days or s.iloc[-ma_days:].isna().any():
+        return False
+    return bool(s.iloc[-1] > s.iloc[-ma_days:].mean())
+
+
+def market_ok(index_close: pd.Series, asof, ma_days: int = 200) -> bool:
+    """Index closes above its own moving average on the rebalance day."""
+    return _above_ma(index_close, asof, ma_days)
+
+
+def stock_ok(adj_close: pd.Series, asof, ma_days: int = 200) -> bool:
+    """Stock closes above its own moving average (False if there is not enough history)."""
+    return _above_ma(adj_close, asof, ma_days)
+
+
+def rank(scores: dict[str, float]) -> list[str]:
+    """Best score first; NaN dropped; ties broken by symbol."""
+    valid = [(s, v) for s, v in scores.items() if not math.isnan(v)]
+    return [s for s, _ in sorted(valid, key=lambda x: (-x[1], x[0]))]
+
+
+@dataclass(frozen=True)
+class Decision:
+    buys: list[str] = field(default_factory=list)
+    sells: list[str] = field(default_factory=list)
+    holds: list[str] = field(default_factory=list)
+
+
+def decide(rank_list: list[str], passing: set[str], held: set[str], market_ok: bool,
+           max_positions: int, buffer_rank: int,
+           veto: Callable[[str], bool] | None = None) -> Decision:
+    """Rebalance decision.
+
+    A held stock is kept while its rank <= buffer_rank and it passes the stock filter
+    (`passing`); otherwise sold (including stocks missing from the ranking). Free slots are
+    filled from the ranking with passing, non-held stocks, only when the market filter is on.
+    `veto(symbol)` returns True to reject a candidate; the next ranked stock is taken instead.
+    """
+    position = {s: i + 1 for i, s in enumerate(rank_list)}
+    holds = [s for s in sorted(held, key=lambda s: position.get(s, 10**9))
+             if s in position and position[s] <= buffer_rank and s in passing]
+    sells = sorted(held - set(holds))
+    buys: list[str] = []
+    if market_ok:
+        slots = max_positions - len(holds)
+        for s in rank_list:
+            if len(buys) >= slots:
+                break
+            if s in passing and s not in held and not (veto and veto(s)):
+                buys.append(s)
+    return Decision(buys=buys, sells=sells, holds=holds)
