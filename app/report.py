@@ -142,7 +142,7 @@ def metric_table(table, key, names=None):
 
 
 def year_table(results):
-    names = [BENCH] + MAIN
+    names = [BENCH] + MAIN + BATCH2
     ys = {n: yearly(results[n].equity) for n in names}
     years = sorted(set().union(*[set(y.index) for y in ys.values()]))
     head = "<tr><th>Year</th>" + "".join(f"<th>{e(n.split(':')[0] if n != BENCH else 'NIFTYBEES')}</th>" for n in names) + "</tr>"
@@ -276,6 +276,8 @@ def build(path: Path | None = None) -> Path:
                   "These rows combine E with the rest using daily returns, rebalanced to 20/80 each month. <b>Approximate:</b> moving money between the sleeves is not charged.</p>"
                   f"<h3>{P1}</h3>" + small_table([brow(k, 'p1') for k in bl] + [nb('p1')], bhead) +
                   f"<h3>{P2}</h3>" + small_table([brow(k, 'p2') for k in bl] + [nb('p2')], bhead))
+    KN = "K: Big-jump drift (earnings proxy)"
+    k_passed = clear_pass(T, KN)["passed"]
     lr = rec.get("best_low_risk")
     lr_txt = (f"{e(lr.split(':')[0])} passes the screen ({num(T[lr]['p1']['sharpe'])} vs {num(rec['b1'])}) and its confirmation is {num(T[lr]['p2']['sharpe'])} vs {num(rec['b2'])}"
               f" ({'a pass' if rec['low_confirmed'] else 'a miss'} by {abs(T[lr]['p2']['sharpe'] - rec['b2']):.2f}, which is noise)") if lr else ""
@@ -284,17 +286,32 @@ def build(path: Path | None = None) -> Path:
                '<li><b>(a)</b> E with ₹10,000 + NIFTYBEES with ₹40,000. At most 4 positions, but needs one exception to section 2: a single ETF holding above ₹10,000.</li>'
                '<li><b>(b)</b> E with ₹10,000 + D with ₹40,000. Needs the same ETF exception and allows up to 7 open positions against the maximum of 5.</li>'
                '<li><b>(c)</b> Keep section 2 exactly as written (₹10,000 per position, at most 5 positions): E with ₹10,000 and the other ₹40,000 left as uninvested broker cash, or stop here. '
-               'A, B and G alone fail the selection screen.</li></ul>'
-               'E and F are HIGH RISK in every case. Numbers for each option are in the table below the charts.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] else ""
+               'A, B and G alone fail the selection screen.</li>'
+               + (f'<li><b>(d)</b> K alone with the full ₹50,000 (no E). Five single-stock positions of at most ₹10,000, so it fits section 2 exactly as written, with no exceptions and no HIGH RISK sleeve. '
+                  f'K scored {num(T[KN]["p1"]["sharpe"])} in {P1} and {num(T[KN]["p2"]["sharpe"])} in {P2} (NIFTYBEES {num(T[BENCH]["p1"]["sharpe"])} and {num(T[BENCH]["p2"]["sharpe"])}), but it passed the pre-set bar by only {clear_pass(T, KN)["gap1"] - CLEAR_MARGIN:.3f}. '
+                  'It can signal on any trading day (about 30 round trips a year, each needing a stop order), so it needs more day-to-day attention than the monthly strategies. It is also a price-and-volume proxy for earnings surprises, not real earnings data.</li>'
+                  '<li><b>(e)</b> E with ₹10,000 + K with ₹40,000. Up to 8 open positions against the maximum of 5, so it needs an exception to section 2. Its row is in the table of combined portfolios.</li>' if k_passed else '')
+               + '</ul>E and F are HIGH RISK in every case. Numbers for each option are in the tables below the charts.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] else ""
 
     G = "G: Swing pullback"
     tg = T[G]["trips"]
     bench_eq = results[BENCH].equity
     cp = {n: clear_pass(T, n) for n in BATCH2}
     passed = [n for n in BATCH2 if cp[n]["passed"]]
-    cp_rows = [[e(n), num(T[n]["p1"]["sharpe"]), f"{cp[n]['gap1']:+.2f}", num(T[n]["p2"]["sharpe"]),
+    cp_rows = [[e(n), num(T[n]["p1"]["sharpe"]), f"{cp[n]['gap1']:+.3f}", num(T[n]["p2"]["sharpe"]),
                 "<b>CLEAR PASS</b>" if cp[n]["passed"] else ("beats by less than the margin" if cp[n]["gap1"] > 0 and cp[n]["confirmed"] else
                                                           "not distinguishable from NIFTYBEES" if cp[n]["gap1"] > -CLEAR_MARGIN else "worse than NIFTYBEES")] for n in BATCH2]
+    sv = D["survivorship"]
+    ew = sv["equal_weight"]["Nifty 100 (A, H, K universe)"]
+    ew_e = sv["equal_weight"]["Midcap 150 + Smallcap 250 (E universe)"]
+    kg = clear_pass(T, KN)["gap1"]
+    k65, b65 = T["K (cash 6.5% flat)"]["p1"]["sharpe"], T["Benchmark (cash 6.5% flat)"]["p1"]["sharpe"]
+    kfix = T["K (fixed cap)"]
+    thin_note = (f"K passed by only {kg - CLEAR_MARGIN:.3f} against the {CLEAR_MARGIN:.2f} bar on the main assumption. It passes more comfortably under the two sensitivities: with idle cash at 6.5% it scores {num(k65)} against {num(b65)} "
+                 f"(gap {k65 - b65:+.2f}), and with the literal fixed ₹10,000 caps {num(kfix['p1']['sharpe'])} in {P1} and {num(kfix['p2']['sharpe'])} in {P2} (CAGR {pct(kfix['p1']['cagr'])} and {pct(kfix['p2']['cagr'])}, but only {pct(kfix['p1']['exposure'], 0)} and {pct(kfix['p2']['exposure'], 0)} invested). ") if KN in [n for n in BATCH2 if clear_pass(T, n)["passed"]] else ""
+    surv_rows = [["K", pct(sv["late_pnl_share"][KN], 0), "-"], ["A", pct(sv["late_pnl_share"]["A: Momentum"], 0), "-"], ["E", pct(sv["late_pnl_share"]["E: Small/mid-cap momentum (HIGH RISK)"], 0), "-"]]
+    ew_rows = [["Equal-weight Nifty 100 (current list, no costs)", pct(ew["p1"]["cagr"]), pct(ew["p1"]["max_dd"]), num(ew["p1"]["sharpe"]), pct(ew["p2"]["cagr"]), pct(ew["p2"]["max_dd"]), num(ew["p2"]["sharpe"])],
+               ["Equal-weight Midcap 150 + Smallcap 250 (current list, no costs)", pct(ew_e["p1"]["cagr"]), pct(ew_e["p1"]["max_dd"]), num(ew_e["p1"]["sharpe"]), pct(ew_e["p2"]["cagr"]), pct(ew_e["p2"]["max_dd"]), num(ew_e["p2"]["sharpe"])]]
     batch2_verdict = ((f"<b>Clear pass:</b> {', '.join(e(n.split(':')[0]) for n in passed)}. "
                        + " ".join(x for x in (
                            "ETF strategies (I, J) need the single-ETF exception to section 2." if any(n[0] in "IJ" for n in passed) else "",
@@ -310,7 +327,7 @@ def build(path: Path | None = None) -> Path:
 
     doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>India momentum system: backtest report</title>
 <style>{CSS}</style></head><body>
-<h1>Backtest report: seven rules-based strategies vs NIFTYBEES</h1>
+<h1>Backtest report: eleven rules-based strategies vs NIFTYBEES</h1>
 <div class="sub">Data to {e(D['end'])}. Start ₹50,000 (E and F: ₹10,000). Zerodha delivery charges checked 2026-12-11. Research only, <b>not financial advice</b>; no returns are guaranteed.</div>
 <div class="box"><b>Read this first.</b>
 <ul><li><b>Survivorship bias.</b> Universes are today's index members (Nifty 100, Midcap 150, Smallcap 250, Nifty 500). Stocks that collapsed or were dropped are missing, so every stock result is flattered. For <b>E and F (HIGH RISK)</b> the bias is much larger: real results would likely be worse than shown.</li>
@@ -341,7 +358,12 @@ def build(path: Path | None = None) -> Path:
 <h2>Batch 2: four more strategies (H-K), added after A-G were seen</h2>
 <p>Rules were written down and committed before any run (<code>docs/plans/strategies-h-k.md</code>), each was run once, and nothing was tuned. Eleven strategies have now been tried, so one lucky winner is likely. The bar for a <b>clear pass</b> was therefore set in advance at beating NIFTYBEES's Sharpe by at least {CLEAR_MARGIN:.2f} (about one standard error) in {P1} and being above it in {P2}.</p>
 {small_table(cp_rows, ['Strategy', f'Sharpe {P1}', f'Gap to NIFTYBEES ({num(T[BENCH]["p1"]["sharpe"])})', f'Sharpe {P2}', 'Result'])}
-<div class="box">{batch2_verdict}</div>
+<div class="box">{batch2_verdict}<br>{thin_note}</div>
+<h3>Survivorship context</h3>
+<p>The stock lists are today's members, so they contain stocks that rose into them. A strategy that buys strong moves is built to catch exactly those. Two measurements for context:</p>
+{small_table([[r[0], r[1]] for r in surv_rows], ['Strategy', 'Share of net profit from stocks whose data only starts after 2016-01-01'])}
+{small_table(ew_rows, ['Plain hold of the same list', f'CAGR {P1}', 'Max DD', 'Sharpe', f'CAGR {P2}', 'Max DD', 'Sharpe'])}
+<p><small>The equal-weight holds are rebalanced daily and ignore costs, which is generous to them. If a strategy does not clearly beat its own universe, its edge over NIFTYBEES may come from the member list and not from the rule.</small></p>
 <div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span></div>
 {sharpe_bars(T, shown=BATCH2)}
 <h3>{P1}</h3>{metric_table(T, 'p1', BATCH2)}

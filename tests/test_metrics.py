@@ -1,3 +1,4 @@
+import numpy as np
 import math
 
 import pandas as pd
@@ -90,3 +91,14 @@ def test_round_trips_pair_buys_with_sells_and_net_of_charges():
     assert out["n"] == 2 and out["win_rate"] == 0.5                      # C is still open, not counted
     assert out["avg_net"] == pytest.approx(((1100 - 15 - 1005) / 1005 + (900 - 15 - 1005) / 1005) / 2)
     assert out["avg_gross"] == pytest.approx((0.10 - 0.10) / 2)
+
+
+def test_equal_weight_equity_averages_available_names_only():
+    from app.metrics import equal_weight_equity
+    idx = pd.bdate_range("2020-01-01", periods=4)
+    adj = pd.DataFrame({"A": [100.0, 110.0, 110.0, 121.0], "B": [np.nan, np.nan, 50.0, 50.0]}, index=idx)
+    e = equal_weight_equity(adj, 1000.0)
+    assert e.iloc[0] == pytest.approx(1000.0)
+    assert e.iloc[1] == pytest.approx(1100.0)                       # only A has a return
+    assert e.iloc[2] == pytest.approx(1100.0)                       # B's first bar has no return yet; A flat
+    assert e.iloc[3] == pytest.approx(1100.0 * (1 + (0.10 + 0.0) / 2))   # A +10%, B flat

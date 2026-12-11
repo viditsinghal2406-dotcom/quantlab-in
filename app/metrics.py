@@ -110,3 +110,12 @@ def round_trips(result, start=None, end=None) -> dict:
     n = len(rets)
     return {"n": n, "win_rate": sum(x > 0 for x in rets) / n if n else math.nan,
             "avg_net": sum(rets) / n if n else math.nan, "avg_gross": sum(gross) / n if n else math.nan}
+
+
+def equal_weight_equity(adj: pd.DataFrame, capital: float, start=None) -> pd.Series:
+    """Equal-weight, daily-rebalanced buy-and-hold of every column that has real bars on both days, gross of costs.
+    Used to ask whether a strategy beats simply owning its own (survivorship-biased) universe."""
+    r = (adj / adj.shift(1) - 1).mean(axis=1, skipna=True).fillna(0.0)
+    if start is not None:
+        r = r.loc[start:]
+    return capital * (1 + r).cumprod()

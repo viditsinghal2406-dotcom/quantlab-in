@@ -19,7 +19,7 @@ from app.data.fetch import CORE_ETFS, ETFS, universe_symbols
 from app.data.validate import clean_basic
 from app.data.yf import YFinanceSource
 from app.market import Market
-from app.metrics import blend_equity, cagr, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
+from app.metrics import blend_equity, cagr, equal_weight_equity, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
 from app.strategies import (BuyHold, Breakout, ETFRotation, GapDrift, LowVol, MomLowVol, Momentum, SectorRotation, Swing,
                             TrendETF, high_risk_momentum)
 
@@ -82,12 +82,17 @@ def run_d(cfg, mkt, end, n100, **kw):
     return combine("D: Blend (50% A, 50% C)", [a, c]), a, c
 
 
-def run_all(cfg, mkt: Market, end: str):
+def universes(cfg, mkt: Market):
     d = cfg.data.cache_dir
     have = set(mkt.adj.columns)
     n100 = [s for s in get_constituents("nifty100", d) if s in have]
     n500 = [s for s in get_constituents("nifty500", d) if s in have]
     mid_small = [s for s in set(get_constituents("niftymidcap150", d)) | set(get_constituents("niftysmallcap250", d)) if s in have]
+    return n100, n500, mid_small
+
+
+def run_all(cfg, mkt: Market, end: str):
+    n100, n500, mid_small = universes(cfg, mkt)
     go = lambda st, m=mkt, **kw: run(st, m, START, end, cfg, **kw)
     out = {}
     out["Benchmark: NIFTYBEES buy & hold"] = go(BuyHold("NIFTYBEES", cfg, START))
@@ -174,11 +179,32 @@ def main(end: str):
             row[per] = {"cagr": cagr(x), "max_dd": max_drawdown(x), "sharpe": sharpe(x, mkt.cash_rate),
                         "worst_month": worst_month(x), "kill_switch": kill_switch_date(x)}
         blends[label] = row
+    k_eq = results["K: Big-jump drift (earnings proxy)"].equity
+    blends["20% E + 80% K"] = {}
+    x = blend_equity(e_eq, k_eq, 0.2, cfg.risk.capital_inr)
+    for per, (a, b) in {"p1": (START, SPLIT), "p2": ("2023-01-01", None)}.items():
+        y = x.loc[a:b]
+        blends["20% E + 80% K"][per] = {"cagr": cagr(y), "max_dd": max_drawdown(y), "sharpe": sharpe(y, mkt.cash_rate),
+                                        "worst_month": worst_month(y), "kill_switch": kill_switch_date(y)}
+    # survivorship context: how much of the profit comes from stocks that only enter the data after 2016, and how a
+    # plain equal-weight hold of the same (current-member) universe does, gross of costs
+    n100, _, mid_small = universes(cfg, mkt)
+    first = mkt.adj.apply(lambda c: c.first_valid_index())
+    late = set(first[first > pd.Timestamp(START)].index)
+    survivorship = {"late_pnl_share": {n: float(pnl[n][pnl[n].index.isin(late)].sum() / pnl[n].sum())
+                                       for n in ("A: Momentum", "E: Small/mid-cap momentum (HIGH RISK)", "K: Big-jump drift (earnings proxy)")},
+                    "late_names": {n: sorted(set(pnl[n].index) & late) for n in ("K: Big-jump drift (earnings proxy)",)},
+                    "equal_weight": {}}
+    for label, syms in (("Nifty 100 (A, H, K universe)", n100), ("Midcap 150 + Smallcap 250 (E universe)", mid_small)):
+        ew = equal_weight_equity(mkt.adj[syms], cfg.risk.capital_inr, START)
+        survivorship["equal_weight"][label] = {per: {"cagr": cagr(ew.loc[a:b]), "max_dd": max_drawdown(ew.loc[a:b]),
+                                                     "sharpe": sharpe(ew.loc[a:b], mkt.cash_rate)}
+                                               for per, (a, b) in {"p1": (START, SPLIT), "p2": ("2023-01-01", None)}.items()}
     out = Path(ROOT) / "output"
     out.mkdir(exist_ok=True)
     with open(out / "results.pkl", "wb") as f:
         pickle.dump({"results": results, "table": table, "pnl": pnl, "missing": missing, "end": end,
-                     "blends": blends, "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
+                     "blends": blends, "survivorship": survivorship, "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
     for per in ("p1", "p2", "full"):
         print(f"\n== {dict(p1='2016-2022', p2='2023-latest', full='whole run')[per]} ==")
         for name, t in table.items():
