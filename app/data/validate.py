@@ -1,0 +1,26 @@
+from dataclasses import dataclass
+
+import pandas as pd
+
+
+@dataclass(frozen=True)
+class Issue:
+    symbol: str
+    kind: str      # gap | zero_volume | possible_split
+    detail: str
+
+
+def validate(df: pd.DataFrame, symbol: str, max_gap_days: int = 5,
+             split_jump: float = 0.25) -> list[Issue]:
+    issues: list[Issue] = []
+    gaps = df.index.to_series().diff().dt.days
+    if (gaps > max_gap_days).any():
+        issues.append(Issue(symbol, "gap", f"{int((gaps > max_gap_days).sum())} gap(s) > {max_gap_days} days"))
+    zero = df.index[df["volume"] == 0]
+    if len(zero):
+        issues.append(Issue(symbol, "zero_volume", f"{len(zero)} zero-volume day(s)"))
+    ret = df["close"].pct_change().abs()
+    unadjusted = (df["close"] == df["adj_close"]) & (ret > split_jump)
+    if unadjusted.any():
+        issues.append(Issue(symbol, "possible_split", f"{int(unadjusted.sum())} jump(s) > {split_jump:.0%} with close == adj_close"))
+    return issues
