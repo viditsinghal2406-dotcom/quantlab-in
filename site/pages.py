@@ -31,9 +31,10 @@ def shell(title, body, active, desc="Research on whether rules-based Indian stoc
 <title>{e(title)} · quantlab-in</title><meta name="description" content="{e(desc)}">
 <script>try{{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
 <link rel="stylesheet" href="assets/style.css"></head><body>
-<nav class="top"><div class="wrap"><a class="brand" href="index.html"><i></i>quantlab-in</a><div class="links">{nav}</div><button id="themebtn" title="Switch light/dark">◐</button></div></nav>
+<div id="progress"></div><div class="ticker"><div class="track" id="tk"></div></div>
+<nav class="top"><div class="wrap"><a class="brand" href="index.html"><i></i>quantlab-in</a><div class="links">{nav}<a href="https://github.com/viditsinghal2406-dotcom/quantlab-in" target="_blank" rel="noopener">GitHub ↗</a></div><button id="themebtn" title="Switch light or dark theme">THEME</button></div></nav>
 <main>{body}</main>
-<footer><div class="wrap"><div><b>Research only. Not financial advice.</b> Nothing here is a recommendation to buy or sell anything, and past results do not predict future returns.
+<footer><div class="wrap"><div><b>© 2026 Vidit Singhal.</b> Research and code by <a href="https://github.com/viditsinghal2406-dotcom" target="_blank" rel="noopener">Vidit Singhal</a>.</div><div><b>Research only. Not financial advice.</b> Nothing here is a recommendation to buy or sell anything, and past results do not predict future returns.
 This site shows a research project: no live trading, no broker connection, no positions.</div>
 <div>Data to <span id="endd"></span>. Every result figure on this site is generated from the project's results file. The descriptions and assumptions (rules, cost rates, thresholds) are written by hand and documented in the repository.</div></div></footer>
 <script src="assets/data.js"></script><script>document.getElementById('endd').textContent=window.DATA.end</script><script src="assets/charts.js"></script>
@@ -42,7 +43,7 @@ This site shows a research project: no live trading, no broker connection, no po
 
 def chart(kind, title, sub="", id_=None, extra="", legend=""):
     ident = f' data-id="{id_}"' if id_ else ""
-    return (f'<div class="card chartcard"><div class="ct"><b>{e(title)}</b><span>{sub}</span></div>{legend}'
+    return (f'<div class="hud card chartcard"><div class="ct"><b>{e(title)}</b><span>{sub}</span></div>{legend}'
             f'<div class="chart" data-chart="{kind}"{ident}{extra}></div></div>')
 
 
@@ -126,7 +127,7 @@ def strategy_page(s, d):
         '<span class="badge">ETF strategy · unaffected by survivorship</span>' if not s["hasPit"] else "")
 
     def tile(k, v, sub, cls=""):
-        return f'<div class="tile"><div class="k">{k}</div><div class="v {cls}">{v}</div><div class="s">{sub}</div></div>'
+        return f'<div class="hud tile"><div class="k">{k}</div><div class="v {cls}">{v}</div><div class="s">{sub}</div></div>'
     tiles = (tile(f"Sharpe {P1}", num(m["p1"]["sharpe"]), f"Index fund {num(d['bSharpe']['p1'])}" + (f" · today's list {num(mc['p1']['sharpe'])}" if s["hasPit"] else ""), "good" if s["beat1"] else "")
              + tile(f"Sharpe {P2}", num(m["p2"]["sharpe"]), f"Index fund {num(d['bSharpe']['p2'])}" + (f" · today's list {num(mc['p2']['sharpe'])}" if s["hasPit"] else ""), "good" if s["beat2"] else "")
              + tile(f"Yearly growth {P1}", pct(m["p1"]["cagr"]), f"Index fund {pct(b['p1']['cagr'])}")
@@ -135,17 +136,20 @@ def strategy_page(s, d):
     body = f"""<div class="wrap"><section class="hero" style="padding-bottom:6px"><div class="eyebrow">Strategy {s['id']}</div>
 <h1 style="font-size:clamp(28px,4vw,44px)">{e(s['name'])}</h1><div>{badges}</div>
 <div class="verdict">{verdict(s, d)}</div></section>
-<div class="tiles">{tiles}</div>
-<section style="padding-top:6px"><div class="grid2"><div class="card"><h3>The rule, in plain English</h3><p>{e(s['rule'])}</p></div>
-<div class="card"><h3>Why anyone would try it</h3><p>{e(s['idea'])}</p><h3 style="margin-top:14px">What to notice</h3><ul style="margin:.3em 0;padding-left:18px">{nt}</ul></div></div></section>
+<div class="hud tiles">{tiles}</div>
+<section style="padding-top:6px"><div class="grid2"><div class="hud card"><h3>The rule, in plain English</h3><p>{e(s['rule'])}</p></div>
+<div class="hud card"><h3>Why anyone would try it</h3><p>{e(s['idea'])}</p><h3 style="margin-top:14px">What to notice</h3><ul style="margin:.3em 0;padding-left:18px">{nt}</ul></div></div></section>
 <section>{chart('equity', 'Growth of ₹100 (log scale)', 'Hover for values. The shaded part is the confirmation period.', s['id'], legend=LEG_EQ)}</section>
 <section><div class="grid2">{chart('dd', 'Falls from the previous peak', 'Deeper = more painful', s['id'])}
 {chart('years', 'Calendar-year return', 'Amber = index fund', s['id'])}</div></section>
-<section><div class="grid2">{chart('roll', 'Rolling 1-year Sharpe', 'How unsteady the "return per bumpiness" score is', s['id'])}
-{chart('exp', 'How much money was invested', 'The rest sat in a savings-like fund', s['id'])}</div></section>
-<section><div class="grid3">{chart('hist', 'Result of each trade', 'After costs', s['id'])}
-{chart('conc', 'Where the profit came from', 'Share of all gains by stock', s['id'])}
-{chart('costs', 'What costs took', f'Yearly return, {P1}', s['id'])}</div></section>
+<section><div class="grid2">{chart('excess', 'Lead over the index fund', 'Gain over any 12 months minus what the index fund made. Above zero = ahead.', s['id'])}
+{chart('roll', 'Rolling 1-year Sharpe', 'How unsteady the "return per bumpiness" score is', s['id'])}</div></section>
+<section><div class="grid2">{chart('monthly', 'Every month', 'Green gained, red lost. Hover for values.', s['id'])}
+{chart('radar', 'Profile against the index fund', 'Bigger = better on each axis. Dashed amber = index fund.', s['id'])}</div></section>
+<section><div class="grid3">{chart('exp', 'How much money was invested', 'The rest sat in a savings-like fund', s['id'])}
+{chart('hist', 'Result of each trade', 'After costs', s['id'])}
+{chart('conc', 'Where the profit came from', 'Share of all gains by stock', s['id'])}</div></section>
+<section><div class="grid2">{chart('costs', 'What costs took', f'Yearly return, {P1}', s['id'])}<div class="hud card"><h3>Reading these charts</h3><p style="color:var(--mute)">The first chart shows growth; the second how far it fell from each peak. The lead chart shows whether, over any 12-month stretch, the strategy was ahead of simply holding the index fund. The monthly grid shows how streaky it was. The profile compares five qualities at once; a strategy that wins would fill more of the shape than the dashed amber one.</p></div></div></section>
 <p><a href="strategies.html">← all strategies</a></p></div>"""
     return shell(f"{s['id']}: {s['name']}", body, "strategies.html", s["rule"][:150])
 
@@ -156,39 +160,46 @@ def index_page(d):
     worst = max((x for x in S if x["hasPit"]), key=lambda x: x["m"]["cur"]["p1"]["sharpe"] - x["m"]["pit"]["p1"]["sharpe"])
     drop = worst["m"]["cur"]["p1"]["sharpe"] - worst["m"]["pit"]["p1"]["sharpe"]
     years = (len(d["dates"]) - 1) / 52.18
-    head = ("We tested 11 trading strategies against a plain index fund. <em>None of them won.</em>" if npass == 0
-            else f"We tested 11 trading strategies against a plain index fund. <em>{npass} cleared the bar.</em>")
+    head = ('Eleven trading strategies. One index fund. <span class="nw">No winner.</span><span class="cur"></span>' if npass == 0
+            else f'Eleven trading strategies. One index fund. <span class="nw">{npass} cleared the bar.</span><span class="cur"></span>')
     cards = "".join(
         f'<a class="scard" href="s-{s["id"]}.html"><div class="id">{s["id"]}{" · HIGH RISK" if s["risk"] else ""}</div><div class="nm">{e(s["name"])}</div>'
         f'<div class="row"><div class="sh">{num(s["m"]["pit"]["p1"]["sharpe"])}<small>Sharpe {P1}</small></div><div data-spark="{s["id"]}"></div></div></a>' for s in S)
-    body = f"""<div class="wrap"><section class="hero" style="position:relative"><div class="heroglow"></div>
+    body = f"""<div class="wrap"><div class="statusbar"><span><i></i><b>Data through {d['end']}</b></span><span>Universe: point-in-time</span><span>Costs: real Zerodha charges</span><span>Mode: research only</span></div>
+<section class="hero"><canvas id="stream"></canvas>
 <div class="eyebrow">Research lab · Indian equities · 2016–{d['end'][:4]}</div>
 <h1>{head}</h1>
-<p class="lead">We replayed ten years of the Indian stock market, with real trading costs, and asked: would a rulebook have beaten simply buying the Nifty 50 index fund and doing nothing? Then we rebuilt the test without a common cheat, and most of the apparent edge disappeared.</p>
-<div class="tiles">
-<div class="tile reveal"><div class="k">Strategies tested</div><div class="v" data-count="11">0</div><div class="s">Momentum, low-volatility, breakouts, ETF rotation and more</div></div>
-<div class="tile reveal"><div class="k">Beat the index in both test periods</div><div class="v {'bad' if npass == 0 else 'good'}" data-count="{npass}">0</div><div class="s">After all costs, on honest universes</div></div>
-<div class="tile reveal"><div class="k">Biggest score lost to the survivorship fix</div><div class="v bad" data-count="{drop:.2f}" data-dec="2" data-pre="−">0</div><div class="s">Sharpe points, strategy {worst['id']}: {num(worst['m']['cur']['p1']['sharpe'])} → {num(worst['m']['pit']['p1']['sharpe'])}</div></div>
-<div class="tile reveal"><div class="k">Years of daily data</div><div class="v" data-count="{years:.1f}" data-dec="1">0</div><div class="s">Prices, volume, real Zerodha costs</div></div>
+<p class="lead">We replayed ten years of the Indian stock market with real trading costs and asked a plain question: would any of these rulebooks have beaten just buying the Nifty 50 index fund? Then we removed a common flattering mistake, and most of the apparent edge went away.</p>
+<div class="byline">Research and code by <b>Vidit Singhal</b> · <a href="https://github.com/viditsinghal2406-dotcom/quantlab-in" target="_blank" rel="noopener">source on GitHub ↗</a></div>
+<div class="hud tiles">
+<div class="hud tile reveal"><div class="k">Strategies tested</div><div class="v" data-count="11">0</div><div class="s">Momentum, low-volatility, breakouts, ETF rotation and more</div></div>
+<div class="hud tile reveal"><div class="k">Beat the index in both test periods</div><div class="v {'bad' if npass == 0 else 'good'}" data-count="{npass}">0</div><div class="s">After all costs, on honest universes</div></div>
+<div class="hud tile reveal"><div class="k">Biggest score lost to the survivorship fix</div><div class="v bad" data-count="{drop:.2f}" data-dec="2" data-pre="−">0</div><div class="s">Sharpe points, strategy {worst['id']}: {num(worst['m']['cur']['p1']['sharpe'])} → {num(worst['m']['pit']['p1']['sharpe'])}</div></div>
+<div class="hud tile reveal"><div class="k">Years of daily data</div><div class="v" data-count="{years:.1f}" data-dec="1">0</div><div class="s">Prices, volume, real Zerodha costs</div></div>
 </div></section>
 
-<section><div class="sec-head"><div><div class="eyebrow">The race</div><h2>₹100 invested in 2016</h2></div>
+<section><div class="sec-head"><div><span class="no">01 / The race</span><h2>₹100 invested in 2016</h2></div>
 <div class="toggle" data-for="#race"><button class="on" data-mode="pit">Honest universes</button><button data-mode="cur">Today's lists</button></div></div>
 <p style="color:var(--mute)">Each thin line is a strategy; the thick amber line is the Nifty 50 index fund. Hover a line to pick it out. Switch to "Today's lists" to see the flattering version.</p>
-<div class="card chartcard"><div class="chart" id="race" data-chart="race" data-mode="pit"></div></div></section>
+<div class="hud card chartcard"><div class="chart" id="race" data-chart="race" data-mode="pit"></div></div></section>
 
-<section><div class="sec-head"><div><div class="eyebrow">In 60 seconds</div><h2>What is going on here?</h2></div><a href="explain.html">Read the full plain-English guide →</a></div>
+<section><div class="sec-head"><div><span class="no">02 / In 60 seconds</span><h2>What is going on here?</h2></div><a href="explain.html">Read the full plain-English guide →</a></div>
 <div class="grid3 steps">
-<div class="card step reveal"><h3>The question</h3><p>If you had followed a simple rulebook for buying and selling Indian shares, would you have ended up with more than if you had just bought a Nifty 50 index fund and left it alone?</p></div>
-<div class="card step reveal"><h3>The test</h3><p>We replayed history day by day from 2016, charging the real costs of trading. Rules were chosen using 2016–2022, then checked on 2023 onward, which the rules had never seen.</p></div>
-<div class="card step reveal"><h3>The trap</h3><p>Using today's list of big companies quietly cheats: it leaves out the ones that collapsed or fell out of the index. We rebuilt the lists as they stood at the time. Most of the edge vanished.</p></div></div></section>
+<div class="hud card step reveal"><h3>The question</h3><p>If you had followed a simple rulebook for buying and selling Indian shares, would you have ended up with more than if you had just bought a Nifty 50 index fund and left it alone?</p></div>
+<div class="hud card step reveal"><h3>The test</h3><p>We replayed history day by day from 2016, charging the real costs of trading. Rules were chosen using 2016–2022, then checked on 2023 onward, which the rules had never seen.</p></div>
+<div class="hud card step reveal"><h3>The trap</h3><p>Using today's list of big companies quietly cheats: it leaves out the ones that collapsed or fell out of the index. We rebuilt the lists as they stood at the time. Most of the edge vanished.</p></div></div></section>
 
-<section><div class="sec-head"><div><div class="eyebrow">Scoreboard</div><h2>The strategies</h2></div><a href="strategies.html">All strategies →</a></div>
+<section><div class="sec-head"><div><span class="no">03 / Scoreboard</span><h2>The strategies</h2></div><a href="strategies.html">All strategies →</a></div>
 <div class="sgrid">{cards}</div></section>
 
-<section><div class="sec-head"><div><div class="eyebrow">The signature chart</div><h2>What survivorship did</h2></div><a href="compare.html">Full comparison →</a></div>
+<section><div class="sec-head"><div><span class="no">04 / The catch</span><h2>What survivorship did</h2></div><a href="compare.html">Full comparison →</a></div>
 {dumb('Sharpe score: today' + chr(39) + 's list → honest list', f'{P1}, after costs. The amber line is the index fund.')}
-<div class="box info"><b class="t">How to read this</b>Dots on the right are better. {surv_sentence(d)} The flattering "today's list" version leaves out companies that failed or dropped out, so it tends to overstate results.</div></section></div>"""
+<div class="box info"><b class="t">How to read this</b>Dots on the right are better. {surv_sentence(d)} The flattering "today's list" version leaves out companies that failed or dropped out, so it tends to overstate results.</div></section>
+<section><div class="sec-head"><div><span class="no">05 / Why they lose</span><h2>Trading a lot is expensive</h2></div><a href="compare.html">More comparisons →</a></div>
+<div class="grid2">{chart('churn', 'Trades per year against costs', 'Each dot is a strategy. More trading, more costs.')}
+{chart('corr', 'Do they move together?', 'Correlation of monthly returns. IDX is the index fund.')}</div></section>
+<section><div class="card about hud"><div class="av">VS</div><div><span class="no" style="font:600 11.5px var(--mono);letter-spacing:.18em;color:var(--pit);text-transform:uppercase">About</span><h3 style="font-size:20px;margin:.2em 0">Vidit Singhal</h3>
+<p style="color:var(--mute);margin:0">Built and tested these strategies, and the data, cost and back-test code behind them. The code, tests and every number are open on <a href="https://github.com/viditsinghal2406-dotcom/quantlab-in" target="_blank" rel="noopener">GitHub</a>. A research project, not advice.</p></div></div></section></div>"""
     return shell("Do trading strategies beat the index?", body, "index.html")
 
 
@@ -228,6 +239,10 @@ def compare_page(d):
 <section><div class="sec-head"><div><h2>What survivorship did</h2></div></div>{dumb('Sharpe ' + P1 + ': today' + chr(39) + 's list → honest list', 'Arrows pointing left mean the honest score is lower')}</section>
 <section><div class="grid2">{chart('two', 'Does it beat the index in both periods?', 'A strategy must land in the green corner. Hover for values.')}
 {chart('risk', 'Reward against pain', f'{P1}. Up and to the left is better.')}</div></section>
+<section><div class="grid2">{chart('churn', 'Trading a lot is expensive', 'Trades per year against costs as a share of the account')}
+{chart('corr', 'Do they move together?', 'Correlation of monthly returns. IDX is the index fund.')}</div></section>
+<section><h2>Every strategy\'s worst moments</h2><p style="color:var(--mute)">Falls from the previous peak, honest universes. Each chart has its own scale; the title shows the worst fall.</p>
+<div class="chart" data-chart="multiples"></div></section>
 <section><h2>Calendar-year returns</h2><p style="color:var(--mute)">Honest universes. Green = gained, red = lost, in percent.</p><div class="chart" data-chart="heat"></div></section>
 <section><h2>The full table</h2><p style="color:var(--mute)">Click a column title to sort. The last column repeats the test with idle cash earning a flat 6.5% instead of the savings-fund return, to check the result does not depend on that assumption (today's list).</p>
 <div class="tw"><table><tr><th>Strategy</th><th class="sortable">Sharpe {P1}</th><th class="sortable">Sharpe {P2}</th><th class="sortable">Today's list {P1}</th><th class="sortable">Yearly growth</th><th class="sortable">Worst fall</th><th class="sortable">Costs / year</th><th>At 6.5% cash</th><th>Passes?</th></tr>{brow}{rows}</table></div></section>
@@ -263,12 +278,12 @@ def explain_page(d):
 <section><h2>Why two periods?</h2><p>If you try enough ideas, one will look brilliant by luck. So we split the years in two. The first (2016–2022) is where strategies are judged. The second (2023 onward) is a fresh test, and a strategy that wins only there does not qualify, because choosing it then would just mean picking the winner after the fact.</p>
 <div class="timeline"><div class="a">2016 – 2022 · selection</div><div class="b">2023 – today · confirmation</div></div></section>
 <section><h2>The trap we fixed: survivorship bias</h2>
-<div class="grid2"><div class="card"><h3>An analogy</h3><p>Imagine judging a school's teaching by the exam scores of students who graduated, ignoring everyone who dropped out. The school looks great, but the picture is rigged.</p><p>Testing "the 100 biggest companies today" back in 2016 does the same. Companies that collapsed, were bought, or slipped out of the index are missing, so every strategy looks better than it would have been in real life.</p></div>
-<div class="card"><h3>What we did about it</h3><p>We rebuilt, twice a year, the list of the 100 (and 500) biggest companies <i>as it stood then</i>, using each company's market value at the time. Strategies could only pick from those lists.</p><p>The result: {surv_sentence(d)}</p></div></div>
+<div class="grid2"><div class="hud card"><h3>An analogy</h3><p>Imagine judging a school's teaching by the exam scores of students who graduated, ignoring everyone who dropped out. The school looks great, but the picture is rigged.</p><p>Testing "the 100 biggest companies today" back in 2016 does the same. Companies that collapsed, were bought, or slipped out of the index are missing, so every strategy looks better than it would have been in real life.</p></div>
+<div class="hud card"><h3>What we did about it</h3><p>We rebuilt, twice a year, the list of the 100 (and 500) biggest companies <i>as it stood then</i>, using each company's market value at the time. Strategies could only pick from those lists.</p><p>The result: {surv_sentence(d)}</p></div></div>
 {dumb('The same strategies, before and after the fix', 'Sharpe ' + P1)}</section>
 <section><h2>What the result does and does not say</h2>
-<div class="grid2"><div class="card"><h3>It says</h3><ul style="padding-left:18px"><li>After costs, none of these eleven rule sets reliably beat the index fund in both periods.</li><li>A large part of the apparent edge in simple back-tests came from survivorship.</li><li>Costs matter: strategies that trade a lot lose most of any edge to fees and slippage.</li></ul></div>
-<div class="card"><h3>It does not say</h3><ul style="padding-left:18px"><li>That no strategy anywhere can work. Only these were tested.</li><li>Anything about the future. Past results do not predict returns.</li><li>That the honest lists are perfect. Companies that fully collapsed are still missing, so results are still lifted by that gap, and the size proxy can push either way. Treat the honest numbers as approximate.</li></ul></div></div>
+<div class="grid2"><div class="hud card"><h3>It says</h3><ul style="padding-left:18px"><li>After costs, none of these eleven rule sets reliably beat the index fund in both periods.</li><li>A large part of the apparent edge in simple back-tests came from survivorship.</li><li>Costs matter: strategies that trade a lot lose most of any edge to fees and slippage.</li></ul></div>
+<div class="hud card"><h3>It does not say</h3><ul style="padding-left:18px"><li>That no strategy anywhere can work. Only these were tested.</li><li>Anything about the future. Past results do not predict returns.</li><li>That the honest lists are perfect. Companies that fully collapsed are still missing, so results are still lifted by that gap, and the size proxy can push either way. Treat the honest numbers as approximate.</li></ul></div></div>
 <div class="box info"><b class="t">Not advice</b>This is a research project. Nothing here tells anyone what to buy or sell.</div></section>
 <section><h2>Glossary</h2><dl class="gloss">{dl}</dl></section></div>"""
     return shell("Plain English", body, "explain.html", "A plain-language explanation of the project, with no finance background needed.")
@@ -280,9 +295,9 @@ def method_page(d):
     body = f"""<div class="wrap"><section class="hero" style="padding-bottom:10px"><div class="eyebrow">How it was done</div><h1 style="font-size:clamp(28px,4vw,44px)">Method and data</h1>
 <p class="lead">Everything needed to judge whether the test was fair, including its weaknesses.</p></section>
 <section><h2>Pipeline</h2><div class="flow"><div><b>DATA</b>Daily prices and volume (Yahoo Finance), cached.</div><div><b>CLEAN</b>Bad ticks and unadjusted splits repaired, with a guard.</div><div><b>UNIVERSE</b>Point-in-time lists, rebuilt each March and September.</div><div><b>SIGNAL</b>Rules run on closing data.</div><div><b>FILL</b>Orders fill at the next open (ETFs: that day's close).</div><div><b>COSTS</b>Zerodha delivery charges plus slippage.</div><div><b>SCORE</b>Sharpe, CAGR, drawdown, per period.</div></div></section>
-<section><div class="grid2"><div class="card"><h3>Selection and confirmation</h3><p>Rules were fixed before results were seen. Ranking uses 2016–2022 only. A strategy must beat the index fund's Sharpe in that period <b>and</b> in 2023–latest. If none does, the project stops rather than picking a winner.</p>
+<section><div class="grid2"><div class="hud card"><h3>Selection and confirmation</h3><p>Rules were fixed before results were seen. Ranking uses 2016–2022 only. A strategy must beat the index fund's Sharpe in that period <b>and</b> in 2023–latest. If none does, the project stops rather than picking a winner.</p>
 <p>Strategy G was added after A–F were seen, and H–K after that. All are judged by the same rule. For the later additions (H–K) a stricter bar was also set in advance, a margin of at least 0.30 Sharpe, to allow for having looked at more ideas; on honest lists none of them reaches even the plain bar.</p><div class="timeline"><div class="a">2016–2022 · selection</div><div class="b">2023–latest · confirmation</div></div></div>
-<div class="card"><h3>Costs and fills</h3><ul style="padding-left:18px;margin:.2em 0"><li>Real Zerodha delivery charges: brokerage, STT, exchange fees, GST, stamp duty, depository fees.</li><li>Slippage of 0.1% each way (0.4% for the small-cap strategies).</li><li>Signals use closing prices; orders fill at the next open. Stops are checked on closes.</li><li>Idle cash earns the return of a savings-like fund (LIQUIDBEES). Sharpe is measured above that rate.</li><li>The account is ₹50,000 (₹10,000 for E and F); position sizes scale with the account.</li></ul></div></div></section>
+<div class="hud card"><h3>Costs and fills</h3><ul style="padding-left:18px;margin:.2em 0"><li>Real Zerodha delivery charges: brokerage, STT, exchange fees, GST, stamp duty, depository fees.</li><li>Slippage of 0.1% each way (0.4% for the small-cap strategies).</li><li>Signals use closing prices; orders fill at the next open. Stops are checked on closes.</li><li>Idle cash earns the return of a savings-like fund (LIQUIDBEES). Sharpe is measured above that rate.</li><li>The account is ₹50,000 (₹10,000 for E and F); position sizes scale with the account.</li></ul></div></div></section>
 <section><h2>Point-in-time universes</h2><p>On the last trading day of March and September, every stock is ranked by an estimate of free-float market value (a 126-day average of price times float shares). The top 100 form the "Nifty 100" universe, ranks 101–400 form the small/mid-cap universe for E, and the top 500 serve F. Membership applies from the next trading day. A stock with no price history yet cannot be a member.</p>
 <p>The pool includes {d['extra_names']} stocks recovered from real index lists that are no longer in today's indices ({d['pool']} stocks in total). Real index lists from the Wayback Machine (2017–2024) were used to check the proxy:</p>
 {chart('valid', 'How closely the rebuilt lists match the real index lists', 'Share of real members the proxy also picked')}
@@ -295,7 +310,7 @@ def method_page(d):
 <li><b>No fundamentals.</b> Prices and volume only. A price-jump rule stands in for earnings news.</li>
 <li><b>Short history.</b> About seven years per period; Sharpe uncertainty is around ±0.3–0.4.</li></ul></div></section>
 <section><h2>Reproduce it</h2><p>The research code is a Python package with tests. Everything on this site is generated from its results file.</p>
-<div class="card"><pre style="margin:0;font:13px var(--mono);overflow:auto">python -m pytest tests -q
+<div class="hud card"><pre style="margin:0;font:13px var(--mono);overflow:auto">python -m pytest tests -q
 python -m quantlab.run_backtests 2026-12-11
 python -m quantlab.pit_curves
 python -m quantlab.pit_extras
@@ -304,7 +319,7 @@ python site/build_site.py</pre></div></section></div>"""
 
 
 def roadmap_page(d):
-    cards = "".join(f'<div class="card reveal"><span class="badge plan">{e(r["status"])}</span><h3 style="margin-top:8px">{e(r["title"])}</h3><p>{e(r["what"])}</p><p style="color:var(--mute);font-size:14px"><b>Pass rule, written in advance:</b> {e(r["rule"])}</p></div>' for r in d["roadmap"])
+    cards = "".join(f'<div class="hud card reveal"><span class="badge plan">{e(r["status"])}</span><h3 style="margin-top:8px">{e(r["title"])}</h3><p>{e(r["what"])}</p><p style="color:var(--mute);font-size:14px"><b>Pass rule, written in advance:</b> {e(r["rule"])}</p></div>' for r in d["roadmap"])
     body = f"""<div class="wrap"><section class="hero" style="padding-bottom:10px"><div class="eyebrow">What comes next</div><h1 style="font-size:clamp(28px,4vw,44px)">Roadmap</h1>
 <p class="lead">Planned tests. Each has its pass rule written before any result is seen, so the answer cannot be chosen after the fact.</p></section>
 <div class="grid2">{cards}</div>

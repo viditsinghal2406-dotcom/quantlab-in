@@ -182,13 +182,13 @@
 
   /* ---------- histogram ---------- */
   function histogram(host, o) {
-    const c = C(), f = frame(host, o.h || 220, { l: 38, r: 10, t: 10, b: 30 }), { svg, w, h, m } = f, H = h - m.t - m.b, hs = o.hist, n = hs.counts.length, mx = Math.max(...hs.counts) || 1;
+    const c = C(), f = frame(host, o.h || 220, { l: 38, r: 10, t: 24, b: 30 }), { svg, w, h, m } = f, H = h - m.t - m.b, hs = o.hist, n = hs.counts.length, mx = Math.max(...hs.counts) || 1;
     const X = i => m.l + (w - m.l - m.r) * i / n, bw = (w - m.l - m.r) / n;
     hs.counts.forEach((cn, i) => { const mid = (hs.edges[i] + hs.edges[i + 1]) / 2, hh = H * cn / mx; el('rect', { x: X(i) + 1, y: m.t + H - hh, width: bw - 2, height: Math.max(cn ? 1 : 0, hh), rx: 2, fill: mid < 0 ? c.bad : c.pit, opacity: .85, 'data-tip': `${F.pct(hs.edges[i], 0)} to ${F.pct(hs.edges[i + 1], 0)}<br><b>${cn}</b> trades` }, svg); });
     const z = hs.edges.findIndex(e => e >= 0); if (z > 0) { el('line', { x1: X(z), x2: X(z), y1: m.t, y2: m.t + H, stroke: c.mute, 'stroke-dasharray': '3 3' }, svg); }
     const ax = el('g', { class: 'axis' }, svg);
     [0, Math.round(n / 3), Math.round(2 * n / 3), n].forEach(i => { const tx = el('text', { x: X(i), y: h - 10, 'text-anchor': 'middle' }, ax); tx.textContent = F.pct(hs.edges[Math.min(i, n)], 0); });
-    const t = el('text', { x: w - m.r, y: m.t + 10, 'text-anchor': 'end', fill: c.mute, 'font-size': 10.5, 'font-family': 'var(--mono)' }, svg); t.textContent = hs.n + ' trades' + (hs.clipped ? ` (${hs.clipped} off-scale at the edges)` : '');
+    const t = el('text', { x: w - m.r, y: 12, 'text-anchor': 'end', fill: c.mute, 'font-size': 10.5, 'font-family': 'var(--mono)' }, svg); t.textContent = hs.n + ' trades' + (hs.clipped ? ` (${hs.clipped} off-scale at the edges)` : '');
   }
 
   /* ---------- sparkline ---------- */
@@ -261,6 +261,56 @@
       pts.push({ x: D.bSharpe.p1, y: D.bSharpe.p2, label: 'NIFTYBEES', color: c.bench, bench: true, r: 9, tip: 'The bar to beat' });
       scatter(host, { pts, h: 380, xfmt: v => v.toFixed(1), yfmt: v => v.toFixed(1), xlabel: 'Sharpe in ' + P1 + ' (selection)', ylabel: 'Sharpe in ' + P2, quad: { x: D.bSharpe.p1, y: D.bSharpe.p2, label: 'beats the index in both' }, xr: [D.bSharpe.p1 + .3], yr: [D.bSharpe.p2 + .3] });
     },
+
+    monthly(host) {
+      const c = C(), s = S(host.dataset.id), mo = s.monthly.pit, ys = [...new Set(Object.keys(mo).map(k => k.slice(0, 4)))];
+      const w = Math.max(host.clientWidth, 320), ml = 38, cw = (w - ml - 6) / 12, rh = 21, h = ys.length * rh + 26; host.innerHTML = '';
+      const svg = el('svg', { viewBox: `0 0 ${w} ${h}` }); host.appendChild(svg);
+      'JFMAMJJASOND'.split('').forEach((l, i) => { const t = el('text', { x: ml + cw * i + cw / 2, y: 11, 'text-anchor': 'middle', fill: c.dim, 'font-size': 10.5, 'font-family': 'var(--mono)' }, svg); t.textContent = l; });
+      ys.forEach((y, yi) => {
+        const t = el('text', { x: ml - 6, y: 26 + yi * rh + 13, 'text-anchor': 'end', fill: c.dim, 'font-size': 10.5, 'font-family': 'var(--mono)' }, svg); t.textContent = y;
+        for (let m = 0; m < 12; m++) {
+          const k = y + '-' + String(m + 1).padStart(2, '0'), v = mo[k]; if (v == null) continue;
+          const a = Math.min(.95, Math.abs(v) * 5 + .06);
+          el('rect', { x: ml + cw * m + 1, y: 22 + yi * rh, width: cw - 2, height: rh - 2, rx: 1.5, fill: v >= 0 ? c.good : c.bad, opacity: a, 'data-tip': `<b>${k}</b><br>${F.pct(v)}` }, svg);
+        }
+      });
+    },
+    corr(host) {
+      const c = C(), M = D.corr, n = M.labels.length, w = Math.max(host.clientWidth, 320), ml = 44, cs = Math.min(46, (w - ml - 6) / n), h = ml + cs * n + 4;
+      host.innerHTML = ''; const svg = el('svg', { viewBox: `0 0 ${w} ${h}` }); host.appendChild(svg);
+      M.labels.forEach((l, i) => {
+        const a = el('text', { x: ml + cs * i + cs / 2, y: ml - 8, 'text-anchor': 'middle', fill: l === 'IDX' ? c.bench : c.mute, 'font-size': 11, 'font-family': 'var(--mono)', 'font-weight': 700 }, svg); a.textContent = l;
+        const b = el('text', { x: ml - 7, y: ml + cs * i + cs / 2 + 4, 'text-anchor': 'end', fill: l === 'IDX' ? c.bench : c.mute, 'font-size': 11, 'font-family': 'var(--mono)', 'font-weight': 700 }, svg); b.textContent = l;
+        M.m[i].forEach((v, j) => {
+          const pos = v >= 0, a2 = Math.min(.9, Math.abs(v) * .9 + .04);
+          el('rect', { x: ml + cs * j + 1, y: ml + cs * i + 1, width: cs - 2, height: cs - 2, rx: 2, fill: pos ? c.pit : c.bench, opacity: a2, 'data-tip': `<b>${M.labels[i]} vs ${M.labels[j]}</b><br>correlation ${v.toFixed(2)}` }, svg);
+          if (cs > 30) { const t = el('text', { x: ml + cs * j + cs / 2, y: ml + cs * i + cs / 2 + 3.5, 'text-anchor': 'middle', fill: '#fff', 'font-size': 9.5, 'font-family': 'var(--mono)', 'pointer-events': 'none' }, svg); t.textContent = v.toFixed(2).replace('0.', '.'); }
+        });
+      });
+    },
+    radar(host) {
+      const c = C(), s = S(host.dataset.id), w = Math.max(host.clientWidth, 280), h = 300, cx = w / 2, cy = h / 2 + 6, rad = Math.min(w / 2 - 70, 112);
+      const cl = (x) => Math.max(0, Math.min(1, x));
+      const ax = [['Sharpe ' + P1.slice(0, 4) + '-' + P1.slice(-2), m => cl((m.p1.sharpe + 1) / 2.5)], ['Sharpe ' + P2.slice(0, 4) + '+', m => cl((m.p2.sharpe + 1) / 2.5)], ['Growth', m => cl((m.p1.cagr + .1) / .45)], ['Shallow falls', m => cl(1 + m.p1.max_dd / .6)], ['Low costs', m => cl(1 - (m.p1.cost_drag_pct_per_year || 0) / 10)]];
+      host.innerHTML = ''; const svg = el('svg', { viewBox: `0 0 ${w} ${h}` }); host.appendChild(svg);
+      [.25, .5, .75, 1].forEach(r => { const pts = ax.map((_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / ax.length; return (cx + rad * r * Math.cos(a)).toFixed(1) + ',' + (cy + rad * r * Math.sin(a)).toFixed(1); }); el('polygon', { points: pts.join(' '), fill: 'none', stroke: c.line }, svg); });
+      ax.forEach((a, i) => { const an = -Math.PI / 2 + i * 2 * Math.PI / ax.length; el('line', { x1: cx, y1: cy, x2: cx + rad * Math.cos(an), y2: cy + rad * Math.sin(an), stroke: c.line }, svg); const t = el('text', { x: cx + (rad + 16) * Math.cos(an), y: cy + (rad + 16) * Math.sin(an) + 4, 'text-anchor': Math.cos(an) > .3 ? 'start' : Math.cos(an) < -.3 ? 'end' : 'middle', fill: c.mute, 'font-size': 10.5, 'font-family': 'var(--mono)' }, svg); t.textContent = a[0]; });
+      const poly = (m, col, op, dash) => { const pts = ax.map((a, i) => { const an = -Math.PI / 2 + i * 2 * Math.PI / ax.length, v = a[1](m); return (cx + rad * v * Math.cos(an)).toFixed(1) + ',' + (cy + rad * v * Math.sin(an)).toFixed(1); }); el('polygon', { points: pts.join(' '), fill: col, 'fill-opacity': op, stroke: col, 'stroke-width': 2, 'stroke-dasharray': dash || '' }, svg); };
+      poly(D.bench.m, c.bench, .1, '5 4'); poly(s.m.pit, c.pit, .25);
+    },
+    churn(host) {
+      const c = C(), cap = 70, capy = 14, pts = D.strategies.map(s => { const x = s.m.pit.p1.trades_per_year || 0, y = s.m.pit.p1.cost_drag_pct_per_year || 0; return { x: Math.min(x, cap), y: Math.min(y, capy), label: s.id + (x > cap ? ' →' : '') + (y > capy ? ' ↑' : ''), color: c.pit, tip: `<b>${s.id}: ${s.name}</b><br>${x.toFixed(0)} trades a year<br>costs ${y.toFixed(1)}% of the account a year` }; });
+      scatter(host, { pts, h: 340, xfmt: v => v.toFixed(0), yfmt: v => v.toFixed(0) + '%', xlabel: 'Trades per year (axes stop at 70 and 14%; G is off the chart, hover for its values)', ylabel: 'Costs, % of account per year', xr: [0], yr: [0] });
+    },
+    excess(host) {
+      const c = C(), s = S(host.dataset.id), a = s.lists.pit.eq, b = D.bench.lists.eq, v = a.map((x, i) => (i < 52 || x == null || a[i - 52] == null || b[i] == null || b[i - 52] == null) ? null : (x / a[i - 52] - b[i] / b[i - 52]));
+      lineChart(host, { dates: D.dates, series: [{ name: 'Lead over index (1 year)', values: v, color: c.pit, width: 1.8, fill: true }], h: 220, base: 0, yfmt: x => (x * 100).toFixed(0) + '%', tfmt: x => (x >= 0 ? '+' : '') + F.pct(x, 1), shade: { i0: i2023() } });
+    },
+    multiples(host) {
+      const c = C(); host.innerHTML = ''; host.classList.add('mini');
+      D.strategies.forEach(s => { const m = document.createElement('div'); m.className = 'm'; const worst = Math.min(...s.lists.pit.dd.filter(v => v != null)); m.innerHTML = `<b>${s.id}: ${s.name.split(' (')[0]} · ${F.pct(worst, 0)}</b>`; const h = document.createElement('div'); m.appendChild(h); host.appendChild(m); lineChart(h, { dates: D.dates, series: [{ name: 'Fall from peak', values: s.lists.pit.dd, color: c.pit, width: 1.3, fill: true }], h: 110, hi: 0, base: 0, m: { l: 34, r: 6, t: 6, b: 16 }, xstep: 5, yfmt: v => (v * 100).toFixed(0) + '%', tfmt: v => F.pct(v, 0) }); });
+    },
     valid(host) {
       const c = C(), rows = D.validation.map(r => ({ label: (r.index === 'nifty100' ? 'N100 ' : 'N500 ') + r.date.slice(0, 4) + '-' + r.date.slice(4, 6), v: r.hit / r.real, color: c.pit, tip: `<b>${r.index} ${r.date}</b><br>${r.hit} of ${r.real} real members matched<br>${r.no_data} had no price data` }));
       hbars(host, { rows, vfmt: v => (v * 100).toFixed(0) + '%', max: 1, ml: 96 });
@@ -294,6 +344,29 @@
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); counters(e.target); io.unobserve(e.target); } }), { threshold: .12 });
   function observe() { document.querySelectorAll('.reveal,.chart').forEach(e => io.observe(e)); }
 
+
+  function ticker() {
+    const t = document.getElementById('tk'); if (!t) return;
+    const b = D.bSharpe.p1, items = D.strategies.map(s => { const v = s.m.pit.p1.sharpe, d = v - b; return `<span><b>${s.id} ${s.name.split(' (')[0].toUpperCase()}</b> ${v.toFixed(2)} <i class="${d >= 0 ? 'up' : 'dn'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(2)}</i></span>`; });
+    items.unshift(`<span><b style="color:var(--bench)">NIFTYBEES INDEX FUND</b> SHARPE ${b.toFixed(2)} · THE BAR TO BEAT</span>`);
+    t.innerHTML = items.join('') + `<span>SHARPE ${D.periods.p1} AFTER COSTS · POINT-IN-TIME UNIVERSES · RESEARCH ONLY</span>`;
+  }
+  function stream() {
+    const cv = document.getElementById('stream'); if (!cv) return;
+    const ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1; let W, H, paths = [], raf;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function size() { const r = cv.getBoundingClientRect(); W = cv.width = r.width * dpr; H = cv.height = r.height * dpr; const n = Math.ceil(W / (6 * dpr)) + 2; paths = Array.from({ length: 9 }, (_, k) => { let y = H * (.25 + .5 * Math.random()); return Array.from({ length: n }, () => (y += (Math.random() - .5) * H * .035 * (1 + k % 3 * .3), y = Math.max(H * .08, Math.min(H * .92, y)))); }); }
+    function draw() {
+      ctx.clearRect(0, 0, W, H); const col = C().pit; ctx.lineWidth = 1.2 * dpr;
+      paths.forEach((p, k) => { ctx.beginPath(); p.forEach((y, i) => { const x = i * 6 * dpr; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.strokeStyle = col; ctx.globalAlpha = .1 + (k % 3) * .08; ctx.stroke(); });
+      ctx.globalAlpha = 1;
+    }
+    function step() { paths.forEach((p, k) => { const last = p[p.length - 1]; p.shift(); p.push(Math.max(H * .08, Math.min(H * .92, last + (Math.random() - .5) * H * .035 * (1 + k % 3 * .3)))); }); draw(); }
+    size(); draw();
+    if (!reduce) { let t0 = 0; (function loop(t) { raf = requestAnimationFrame(loop); if (t - t0 > 90 && !document.hidden) { t0 = t; step(); } })(0); }
+    addEventListener('resize', () => { size(); draw(); });
+  }
+  function progress() { const p = document.getElementById('progress'); if (!p) return; const f = () => { const h = document.documentElement; p.style.width = (100 * h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) + '%'; }; addEventListener('scroll', f, { passive: true }); f(); }
   function init() {
     const saved = localStorage.getItem('theme'); if (saved) document.documentElement.dataset.theme = saved; else document.documentElement.dataset.theme = 'dark';
     document.querySelectorAll('.toggle[data-for] button').forEach(b => b.addEventListener('click', () => {
@@ -305,7 +378,7 @@
       const tb = th.closest('table'), i = [...th.parentElement.children].indexOf(th), rows = [...tb.querySelectorAll('tr')].slice(1), asc = th.dataset.asc !== '1'; th.dataset.asc = asc ? '1' : '0';
       rows.sort((a, b) => { const x = parseFloat(a.children[i].dataset.v), y = parseFloat(b.children[i].dataset.v); return asc ? x - y : y - x; }).forEach(r => tb.appendChild(r));
     }));
-    drawAll(); sparks(); observe();
+    drawAll(); sparks(); observe(); ticker(); stream(); progress();
     let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { drawAll(); document.querySelectorAll('.chart').forEach(h => h.classList.add('in')); }, 150); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

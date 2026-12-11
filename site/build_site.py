@@ -130,6 +130,13 @@ def metrics(t):
     return {per: {k: _f(t[per][k]) for k in keep if k in t[per]} for per in ("p1", "p2", "full") if per in t}
 
 
+def monthly_ret(eq):
+    m = eq.groupby(eq.index.to_period("M")).last()
+    r = m.pct_change()
+    r.iloc[0] = m.iloc[0] / eq.iloc[0] - 1
+    return {str(k): round(float(v), 4) for k, v in r.items()}
+
+
 def yearly_ret(eq):
     return {int(y): round(float(v), 4) for y, v in yearly(eq)["return"].items()}
 
@@ -149,7 +156,7 @@ def main():
         n = name_of(i)
         res = R[n]
         item = {"id": i, "name": TEXT[i][0], "key": n, "risk": i in HIGH_RISK, "rule": TEXT[i][1], "idea": TEXT[i][2],
-                "hasPit": i in PIT_IDS, "lists": {}, "m": {}, "yearly": {}, "hist": {}, "conc": {}, "trips": {}, "kill": {}}
+                "hasPit": i in PIT_IDS, "monthly": {}, "lists": {}, "m": {}, "yearly": {}, "hist": {}, "conc": {}, "trips": {}, "kill": {}}
         item["lists"]["cur"] = build_lists(res.equity, res.exposure_series, cash, idx)
         item["m"]["cur"] = metrics(T[n])
         item["yearly"]["cur"] = yearly_ret(res.equity)
@@ -161,6 +168,7 @@ def main():
         if i in PIT_IDS and n in PIT["table"] and n in PC:
             pe = PC[n]
             item["lists"]["pit"] = build_lists(pe["equity"], pe["exposure"], cash, idx)
+            item["monthly"]["pit"] = monthly_ret(pe["equity"])
             item["m"]["pit"] = {p: {k: _f(v) for k, v in PIT["table"][n][p].items() if k in ("cagr", "max_dd", "sharpe", "worst_month", "trades_per_year", "total_costs", "cost_drag_pct_per_year", "exposure", "turnover_per_year")} for p in ("p1", "p2")}
             item["yearly"]["pit"] = yearly_ret(pe["equity"])
             item["hist"]["pit"] = hist(pe["trade_returns"])
@@ -171,6 +179,7 @@ def main():
         else:
             for k in ("lists", "m", "yearly", "hist", "conc", "trips", "kill"):
                 item[k]["pit"] = item[k]["cur"]
+            item["monthly"]["pit"] = monthly_ret(res.equity)
             item["hasPit"] = False
         k65 = T.get(f"{i} (cash 6.5% flat)")
         if k65:
@@ -178,6 +187,10 @@ def main():
         strategies.append(item)
 
     b65 = T["Benchmark (cash 6.5% flat)"]
+    mdf = pd.DataFrame({s["id"]: pd.Series(s["monthly"]["pit"]) for s in strategies})
+    mdf["IDX"] = pd.Series(monthly_ret(R[BENCH].equity))
+    cm = mdf.corr().round(3)
+    corr = {"labels": list(cm.columns), "m": [[_f(v) for v in row] for row in cm.values.tolist()]}
     bres = R[BENCH]
     bench = {"lists": build_lists(bres.equity, bres.exposure_series, cash, idx), "m": metrics(T[BENCH]),
              "yearly": yearly_ret(bres.equity)}
@@ -191,7 +204,7 @@ def main():
 
     data = {
         "end": D["end"], "dates": [str(d.date()) for d in idx], "bench": bench, "strategies": strategies,
-        "bSharpe": {"p1": _f(b1), "p2": _f(b2)}, "benchSens": {"p1": _f(b65["p1"]["sharpe"]), "p2": _f(b65["p2"]["sharpe"])}, "periods": {"p1": P1, "p2": P2},
+        "bSharpe": {"p1": _f(b1), "p2": _f(b2)}, "corr": corr, "benchSens": {"p1": _f(b65["p1"]["sharpe"]), "p2": _f(b65["p2"]["sharpe"])}, "periods": {"p1": P1, "p2": P2},
         "validation": PIT["validation"], "extras": EX, "extra_names": PIT["extra"], "pool": PIT["pool"],
         "equalWeight": PIT["equal_weight"], "survivorEW": D["survivorship"]["equal_weight"] if "equal_weight" in D["survivorship"] else None,
         "roadmap": [{"title": a, "what": b, "rule": c, "status": d} for a, b, c, d in ROADMAP],
