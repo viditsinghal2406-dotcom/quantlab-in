@@ -55,7 +55,7 @@
     let ticks;
     if (o.log) { ticks = LOGT.filter(t => t >= lo * 0.8 && t <= hi * 1.25); lo = Math.min(lo, ticks[0] || lo); hi = Math.max(hi, ticks[ticks.length - 1] || hi); }
     else { const pad = (hi - lo) * 0.05; if (o.lo == null) lo -= pad; if (o.hi == null) hi += pad; ticks = niceTicks(lo, hi, 5); }
-    const T = o.log ? Math.log : (x => x), H = h - m.t - m.b;
+    const T = o.log ? Math.log : (x => x), H = h - m.t - m.b, cl = v => (o.clip ? Math.max(v, lo) : v);
     const X = i => m.l + (w - m.l - m.r) * i / (n - 1), Y = v => m.t + H * (1 - (T(v) - T(lo)) / (T(hi) - T(lo)));
     { let lastY = 1e9; ticks = ticks.slice().sort((p, q) => q - p).filter(t => { const y = Y(t); if (Math.abs(y - lastY) < 22) return false; lastY = y; return true; }); }
     const ax = el('g', { class: 'axis' }, svg);
@@ -75,7 +75,7 @@
     const paths = [];
     o.series.forEach((s, k) => {
       let d = '', pen = false, first = null, last = null;
-      s.values.forEach((v, i) => { if (v == null || (o.log && v <= 0)) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); pen = true; if (first == null) first = i; last = i; });
+      s.values.forEach((v, i) => { if (v == null || (o.log && v <= 0)) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(cl(v)).toFixed(1); pen = true; if (first == null) first = i; last = i; });
       if (s.fill && first != null) {
         const id = 'g' + (++uid); grad(svg, id, s.color, .38, .02);
         el('path', { d: d + `L${X(last).toFixed(1)},${Y(o.base != null ? o.base : lo).toFixed(1)}L${X(first).toFixed(1)},${Y(o.base != null ? o.base : lo).toFixed(1)}Z`, fill: `url(#${id})`, stroke: 'none' }, svg);
@@ -86,10 +86,11 @@
       paths.push(p);
     });
     if (o.endLabels) {
-      const L = o.series.map((s, k) => { let i = s.values.length - 1; while (i > 0 && s.values[i] == null) i--; return { y: Y(s.values[i]), t: s.label || '', c: s.color, k }; }).filter(l => l.t).sort((a, b) => a.y - b.y);
+      const L = o.series.map((s, k) => { let i = s.values.length - 1; while (i > 0 && s.values[i] == null) i--; return { y: Y(cl(s.values[i])), t: s.label || '', c: s.color, k }; }).filter(l => l.t).sort((a, b) => a.y - b.y);
       for (let i = 1; i < L.length; i++) if (L[i].y - L[i - 1].y < 12) L[i].y = L[i - 1].y + 12;
       L.forEach(l => { const t = el('text', { x: w - m.r + 5, y: l.y + 4, fill: l.c, 'font-size': 11, 'font-weight': 700, 'font-family': 'var(--mono)' }, svg); t.textContent = l.t; });
     }
+    if (o.note) { const nt = el('text', { x: m.l + 6, y: m.t + H - 6, fill: c.mute, 'font-size': 10.5, 'font-family': 'var(--mono)' }, svg); nt.textContent = o.note; }
     /* crosshair */
     const cross = el('line', { y1: m.t, y2: m.t + H, stroke: c.mute, 'stroke-width': 1, opacity: 0 }, svg);
     const dots = o.series.map(s => el('circle', { r: 3.5, fill: s.color, stroke: c.surface, 'stroke-width': 1.5, opacity: 0 }, svg));
@@ -100,10 +101,10 @@
       const i = Math.max(0, Math.min(n - 1, Math.round((px - m.l) / (w - m.l - m.r) * (n - 1))));
       cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('opacity', .6);
       let focus = -1;
-      if (o.focus) { let best = 1e9; o.series.forEach((s, k) => { if (s.nofocus || s.values[i] == null) return; const d = Math.abs(Y(s.values[i]) - py); if (d < best) { best = d; focus = k; } }); }
+      if (o.focus) { let best = 1e9; o.series.forEach((s, k) => { if (s.nofocus || s.values[i] == null) return; const d = Math.abs(Y(cl(s.values[i])) - py); if (d < best) { best = d; focus = k; } }); }
       paths.forEach((p, k) => { const base = o.series[k].opacity == null ? 1 : o.series[k].opacity; p.setAttribute('opacity', focus < 0 ? base : (k === focus || o.series[k].nofocus ? 1 : .12)); });
       let rows = [];
-      o.series.forEach((s, k) => { const v = s.values[i]; const show = focus < 0 ? !s.hidetip : (k === focus || s.nofocus); dots[k].setAttribute('opacity', show && v != null ? 1 : 0); if (v != null) { dots[k].setAttribute('cx', X(i)); dots[k].setAttribute('cy', Y(v)); } if (show && v != null && s.name) rows.push({ v, html: `<div class="r"><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${s.color};margin-right:6px"></i>${s.name}</span><b>${(o.tfmt || (x => x))(v)}</b></div>` }); });
+      o.series.forEach((s, k) => { const v = s.values[i]; const show = focus < 0 ? !s.hidetip : (k === focus || s.nofocus); dots[k].setAttribute('opacity', show && v != null ? 1 : 0); if (v != null) { dots[k].setAttribute('cx', X(i)); dots[k].setAttribute('cy', Y(cl(v))); } if (show && v != null && s.name) rows.push({ v, html: `<div class="r"><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${s.color};margin-right:6px"></i>${s.name}</span><b>${(o.tfmt || (x => x))(v)}</b></div>` }); });
       rows.sort((a, b) => b.v - a.v);
       showTip(`<div style="color:#9aa7bd;margin-bottom:4px">${F.date(o.dates[i])}</div>` + rows.map(r => r.html).join(''), ev);
     });
@@ -206,7 +207,7 @@
       const c = C(), md = host.dataset.mode || 'pit', col = md === 'pit' ? c.pit : c.cur;
       const series = D.strategies.map(s => ({ name: s.id + ': ' + s.name, label: s.id, values: s.lists[md].eq, color: col, width: 1.5, opacity: .5 }));
       series.push({ name: 'NIFTYBEES (index fund)', label: 'NIFTYBEES', values: D.bench.lists.eq, color: c.bench, width: 3, glow: true, nofocus: true });
-      lineChart(host, { dates: D.dates, series, log: true, h: 400, m: { r: 72 }, yfmt: v => '₹' + v, tfmt: v => '₹' + v.toFixed(0), focus: true, endLabels: true, shade: { i0: i2023() }, base: 100 });
+      lineChart(host, { dates: D.dates, series, log: true, lo: 50, clip: true, note: 'Axis cut at ₹50: strategy G fell below it (hover for its value).', h: 400, m: { r: 72 }, yfmt: v => '₹' + v, tfmt: v => '₹' + v.toFixed(0), focus: true, endLabels: true, shade: { i0: i2023() }, base: 100 });
     },
     equity(host) {
       const c = C(), s = S(host.dataset.id), series = [{ name: 'NIFTYBEES', values: D.bench.lists.eq, color: c.bench, width: 2.4, glow: true }];

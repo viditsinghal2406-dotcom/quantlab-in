@@ -35,7 +35,7 @@ def shell(title, body, active, desc="Research on whether rules-based Indian stoc
 <main>{body}</main>
 <footer><div class="wrap"><div><b>Research only. Not financial advice.</b> Nothing here is a recommendation to buy or sell anything, and past results do not predict future returns.
 This site shows a research project: no live trading, no broker connection, no positions.</div>
-<div>Data to <span id="endd"></span>. Every number on this site is generated from the project's results file; nothing is typed by hand.</div></div></footer>
+<div>Data to <span id="endd"></span>. Every result figure on this site is generated from the project's results file. The descriptions and assumptions (rules, cost rates, thresholds) are written by hand and documented in the repository.</div></div></footer>
 <script src="assets/data.js"></script><script>document.getElementById('endd').textContent=window.DATA.end</script><script src="assets/charts.js"></script>
 </body></html>"""
 
@@ -71,7 +71,7 @@ def surv_sentence(d):
     n, tot, higher = surv_counts(d)
     t = f"{n} of the {tot} stock strategies scored lower once the lists were rebuilt honestly"
     if higher:
-        t += f"; {', '.join(higher)} scored higher (its honest universe happened to include more of what worked, which is a reminder of how noisy single results are)"
+        t += f"; {', '.join(higher)} scored higher"
     return t + "."
 
 
@@ -111,6 +111,8 @@ def notes(s, d):
         out.append(f"In {P1} it made <b>{int(tr['n'])}</b> round trips; <b>{pct(tr['win_rate'], 0)}</b> made money. The average trade gained {pct(tr['avg_gross'])} before costs and {pct(tr['avg_net'])} after.")
     if s["kill"]["pit"]:
         out.append(f"A safety rule that stops new buying at a 15% fall from the peak would first have triggered on <b>{s['kill']['pit']}</b>.")
+    if s["id"] == "G":
+        out.append(f"The {P2} figure is not comparable with the first period: by then the account had been nearly wiped out, so fixed per-trade charges dominate.")
     if s["risk"]:
         out.append("<b>HIGH RISK.</b> Small and mid-size companies, concentrated holdings, large swings. Treat the numbers with extra suspicion.")
     return out
@@ -230,7 +232,7 @@ def compare_page(d):
 <section><h2>The full table</h2><p style="color:var(--mute)">Click a column title to sort. The last column repeats the test with idle cash earning a flat 6.5% instead of the savings-fund return, to check the result does not depend on that assumption (today's list).</p>
 <div class="tw"><table><tr><th>Strategy</th><th class="sortable">Sharpe {P1}</th><th class="sortable">Sharpe {P2}</th><th class="sortable">Today's list {P1}</th><th class="sortable">Yearly growth</th><th class="sortable">Worst fall</th><th class="sortable">Costs / year</th><th>At 6.5% cash</th><th>Passes?</th></tr>{brow}{rows}</table></div></section>
 <section><h2>Caveats you should read</h2><div class="box"><b class="t">Survivorship is reduced, not removed</b>
-<ul style="margin:.3em 0;padding-left:18px"><li>Companies that collapsed or were delisted (DHFL, IBULHSGFIN and similar) have no free price history, so they can never enter the honest lists. The honest results are still a little optimistic.</li>
+<ul style="margin:.3em 0;padding-left:18px"><li>Companies that collapsed or were delisted (DHFL, IBULHSGFIN and similar) have no free price history, so they can never enter the honest lists. Missing failures push results up, while the size proxy can push either way, so treat the honest numbers as approximate rather than exact.</li>
 <li>The honest lists are rebuilt from company size, not from the real index files. They match the real Nifty 100 about {overlap_text(d)[0]} of the time; the Method page has the detail.</li>
 <li>Seven years is short. A Sharpe score measured over seven years is uncertain by about ±0.3–0.4, so small gaps mean nothing.</li>
 <li>Several strategies beat the index in 2023+ only. Picking one of them for that reason would be choosing after seeing the answer, so the rules do not allow it.</li></ul></div>
@@ -262,11 +264,11 @@ def explain_page(d):
 <div class="timeline"><div class="a">2016 – 2022 · selection</div><div class="b">2023 – today · confirmation</div></div></section>
 <section><h2>The trap we fixed: survivorship bias</h2>
 <div class="grid2"><div class="card"><h3>An analogy</h3><p>Imagine judging a school's teaching by the exam scores of students who graduated, ignoring everyone who dropped out. The school looks great, but the picture is rigged.</p><p>Testing "the 100 biggest companies today" back in 2016 does the same. Companies that collapsed, were bought, or slipped out of the index are missing, so every strategy looks better than it would have been in real life.</p></div>
-<div class="card"><h3>What we did about it</h3><p>We rebuilt, twice a year, the list of the 100 (and 500) biggest companies <i>as it stood then</i>, using each company's market value at the time. Strategies could only pick from those lists.</p><p>The result: {surv_sentence(d)} The biggest drops were in the strategies that looked best on today's lists.</p></div></div>
+<div class="card"><h3>What we did about it</h3><p>We rebuilt, twice a year, the list of the 100 (and 500) biggest companies <i>as it stood then</i>, using each company's market value at the time. Strategies could only pick from those lists.</p><p>The result: {surv_sentence(d)}</p></div></div>
 {dumb('The same strategies, before and after the fix', 'Sharpe ' + P1)}</section>
 <section><h2>What the result does and does not say</h2>
 <div class="grid2"><div class="card"><h3>It says</h3><ul style="padding-left:18px"><li>After costs, none of these eleven rule sets reliably beat the index fund in both periods.</li><li>A large part of the apparent edge in simple back-tests came from survivorship.</li><li>Costs matter: strategies that trade a lot lose most of any edge to fees and slippage.</li></ul></div>
-<div class="card"><h3>It does not say</h3><ul style="padding-left:18px"><li>That no strategy anywhere can work. Only these were tested.</li><li>Anything about the future. Past results do not predict returns.</li><li>That the honest lists are perfect. Companies that fully collapsed are still missing, so honest results are still slightly rosy.</li></ul></div></div>
+<div class="card"><h3>It does not say</h3><ul style="padding-left:18px"><li>That no strategy anywhere can work. Only these were tested.</li><li>Anything about the future. Past results do not predict returns.</li><li>That the honest lists are perfect. Companies that fully collapsed are still missing, so results are still lifted by that gap, and the size proxy can push either way. Treat the honest numbers as approximate.</li></ul></div></div>
 <div class="box info"><b class="t">Not advice</b>This is a research project. Nothing here tells anyone what to buy or sell.</div></section>
 <section><h2>Glossary</h2><dl class="gloss">{dl}</dl></section></div>"""
     return shell("Plain English", body, "explain.html", "A plain-language explanation of the project, with no finance background needed.")
@@ -279,14 +281,14 @@ def method_page(d):
 <p class="lead">Everything needed to judge whether the test was fair, including its weaknesses.</p></section>
 <section><h2>Pipeline</h2><div class="flow"><div><b>DATA</b>Daily prices and volume (Yahoo Finance), cached.</div><div><b>CLEAN</b>Bad ticks and unadjusted splits repaired, with a guard.</div><div><b>UNIVERSE</b>Point-in-time lists, rebuilt each March and September.</div><div><b>SIGNAL</b>Rules run on closing data.</div><div><b>FILL</b>Orders fill at the next open (ETFs: that day's close).</div><div><b>COSTS</b>Zerodha delivery charges plus slippage.</div><div><b>SCORE</b>Sharpe, CAGR, drawdown, per period.</div></div></section>
 <section><div class="grid2"><div class="card"><h3>Selection and confirmation</h3><p>Rules were fixed before results were seen. Ranking uses 2016–2022 only. A strategy must beat the index fund's Sharpe in that period <b>and</b> in 2023–latest. If none does, the project stops rather than picking a winner.</p>
-<p>Strategy G was added after A–F were seen, and H–K after G. Those later additions were held to a stricter standard: beat the index fund by at least 0.30 Sharpe in the first period and stay above it in the second.</p><div class="timeline"><div class="a">2016–2022 · selection</div><div class="b">2023–latest · confirmation</div></div></div>
+<p>Strategy G was added after A–F were seen, and H–K after that. All are judged by the same rule. For the later additions (H–K) a stricter bar was also set in advance, a margin of at least 0.30 Sharpe, to allow for having looked at more ideas; on honest lists none of them reaches even the plain bar.</p><div class="timeline"><div class="a">2016–2022 · selection</div><div class="b">2023–latest · confirmation</div></div></div>
 <div class="card"><h3>Costs and fills</h3><ul style="padding-left:18px;margin:.2em 0"><li>Real Zerodha delivery charges: brokerage, STT, exchange fees, GST, stamp duty, depository fees.</li><li>Slippage of 0.1% each way (0.4% for the small-cap strategies).</li><li>Signals use closing prices; orders fill at the next open. Stops are checked on closes.</li><li>Idle cash earns the return of a savings-like fund (LIQUIDBEES). Sharpe is measured above that rate.</li><li>The account is ₹50,000 (₹10,000 for E and F); position sizes scale with the account.</li></ul></div></div></section>
 <section><h2>Point-in-time universes</h2><p>On the last trading day of March and September, every stock is ranked by an estimate of free-float market value (a 126-day average of price times float shares). The top 100 form the "Nifty 100" universe, ranks 101–400 form the small/mid-cap universe for E, and the top 500 serve F. Membership applies from the next trading day. A stock with no price history yet cannot be a member.</p>
 <p>The pool includes {d['extra_names']} stocks recovered from real index lists that are no longer in today's indices ({d['pool']} stocks in total). Real index lists from the Wayback Machine (2017–2024) were used to check the proxy:</p>
 {chart('valid', 'How closely the rebuilt lists match the real index lists', 'Share of real members the proxy also picked')}
 <p style="color:var(--mute);font-size:14px;margin-top:10px">Overlap is {overlap_text(d)[0]} for the Nifty 100 and {overlap_text(d)[1]} for the Nifty 500; against the real smallcap lists it is {overlap_text(d)[2]}. Some "misses" are old tickers that Yahoo no longer serves (for example INFRATEL, now INDUSTOWER).</p></section>
 <section><h2>Limits</h2><div class="box"><b class="t">What this test cannot do</b><ul style="margin:.3em 0;padding-left:18px">
-<li><b>Failed companies are still missing.</b> Collapsed or delisted names have no free price history, so honest results remain a little optimistic. The exit rule for stocks whose data simply ends never triggered.</li>
+<li><b>Failed companies are still missing.</b> Collapsed or delisted names have no free price history, so results are still lifted by that gap, and the float-share proxy can push either way. Treat the honest numbers as approximate. The exit rule for stocks whose data simply ends never triggered.</li>
 <li><b>Today's float shares</b> are used for every past date, which distorts the size estimate for heavily diluted companies.</li>
 <li><b>The proxy has no buffer,</b> unlike the real index, so membership churns more at the boundary and causes extra forced sells.</li>
 <li><b>Real index snapshots start in late 2017,</b> so 2016–17 membership is unchecked.</li>
