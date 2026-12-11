@@ -123,3 +123,21 @@ def test_costs_are_recorded_once_per_trade():
     assert len(res.trades) == 2
     assert res.total_charges == pytest.approx(res.trades["charges"].sum())
     assert res.total_charges > 15.0                           # at least the DP charge on the sale
+
+
+def test_stock_whose_data_ends_is_exited_at_its_last_close_after_5_missing_bars():
+    full = frame(60)
+    short = frame(60).iloc[:30]                                   # X stops trading after bar 29
+    res = run(Scripted(buys={5: ["X"]}), market({"OTHER": full, "X": short}), 0, 59, CFG)
+    sells = res.trades[res.trades.side == "SELL"]
+    assert list(sells.reason) == ["stale"]
+    s = sells.iloc[0]
+    assert s["date"] > short.index[-1]                            # exit happens after the data ended
+    assert s["price"] == pytest.approx(100 * (1 - CFG.costs.slippage_pct), rel=1e-6)    # last real close less slippage
+    assert res.rejections.get("stale exit at last close (data ended)", 0) == 1
+    assert res.open_value == {}                                   # nothing left stuck in the portfolio
+
+
+def test_stale_exit_does_not_touch_a_stock_that_keeps_trading():
+    res = run(Scripted(buys={5: ["X"]}), market({"X": frame(60)}), 0, 59, CFG)
+    assert res.trades[res.trades.side == "SELL"].empty and res.rejections.get("stale exit at last close (data ended)", 0) == 0

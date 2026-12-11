@@ -77,6 +77,18 @@ def test_unadjusted_4_to_1_split_is_repaired():
     assert out["volume"].iloc[0] == pytest.approx(4000)                                          # earlier volume x4
 
 
+def test_split_guard_only_repairs_drops_confirmed_by_recorded_splits():
+    from app.data.validate import fix_unadjusted_splits
+    df = _split_frame(0.25, 4.0)
+    day = df.index[30]
+    out, ev = fix_unadjusted_splits(df, "XYZ", allowed=[])                       # no recorded split: a real collapse, left alone
+    assert ev == [] and out["close"].iloc[0] == pytest.approx(100.0)
+    out, ev = fix_unadjusted_splits(df, "XYZ", allowed=[day + pd.Timedelta(days=3)])   # recorded within 5 days: repaired
+    assert len(ev) == 1 and out["close"].iloc[0] == pytest.approx(25.0)
+    out, ev = fix_unadjusted_splits(df, "XYZ", allowed=[day + pd.Timedelta(days=20)])  # recorded far away: not confirmed
+    assert ev == []
+
+
 def test_real_crash_that_rebounds_or_non_integer_drop_is_not_touched():
     from app.data.validate import fix_unadjusted_splits
     for df in (_split_frame(0.25, 4.0, rebound=True),            # rebounds within days: a crash, not a split

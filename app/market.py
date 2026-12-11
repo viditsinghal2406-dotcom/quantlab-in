@@ -24,14 +24,15 @@ class Market:
 
     @classmethod
     def from_frames(cls, frames: dict, calendar_symbol: str = "^NSEI", cash_rate=None,
-                    keep_zero_volume=(), fill_at_close=()) -> "Market":
+                    keep_zero_volume=(), fill_at_close=(), split_guard=None) -> "Market":
         calendar = frames[calendar_symbol].index
         cleaned, events = {}, []
         for s, df in frames.items():
             if s == calendar_symbol:
                 cleaned[s] = df
                 continue
-            cleaned[s], ev = fix_unadjusted_splits(clean_basic(df, calendar, s not in keep_zero_volume), s)
+            allowed = split_guard.get(s) if split_guard and s in split_guard else None
+            cleaned[s], ev = fix_unadjusted_splits(clean_basic(df, calendar, s not in keep_zero_volume), s, allowed)
             events += [(s, str(d.date()), k) for d, k in ev]
         cols = ["open", "high", "low", "close", "adj_close", "volume"]
         wide = {c: pd.DataFrame({s: df[c] for s, df in cleaned.items()}).reindex(calendar) for c in cols}

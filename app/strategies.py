@@ -12,6 +12,33 @@ def month_end_days(calendar: pd.DatetimeIndex) -> set:
     return set(s.groupby([calendar.year, calendar.month]).last())
 
 
+def _is_pit(universe) -> bool:
+    return hasattr(universe, "mask")
+
+
+def _keep(universe):
+    return universe if _is_pit(universe) else list(universe)
+
+
+def members_at(universe, mkt, i: int, cols=None) -> list:
+    """Symbols eligible on bar i: a plain list is eligible whenever it has a column; a PIT universe also needs membership."""
+    cols = mkt.adj_ff.columns if cols is None else cols
+    if _is_pit(universe):
+        m = universe.mask
+        return [s for s in universe.symbols if s in cols and m.iat[i, universe.col[s]]]
+    return [u for u in universe if u in cols]
+
+
+def pool_symbols(universe, mkt) -> list:
+    return [u for u in (universe.symbols if _is_pit(universe) else universe) if u in mkt.adj.columns]
+
+
+def member_mask(universe, i: int, syms) -> pd.Series:
+    if _is_pit(universe):
+        return pd.Series([bool(universe.mask.iat[i, universe.col[s]]) for s in syms], index=syms)
+    return pd.Series(True, index=syms)
+
+
 def _above_dma(adj: pd.DataFrame, i: int, ma_days: int) -> pd.Series:
     """Per symbol: adj close above its own moving average (False if not enough clean history)."""
     w = adj.iloc[i - ma_days + 1:i + 1]
@@ -27,7 +54,7 @@ class _StockStrategy:
     def __init__(self, universe, cfg, *, capital=50_000.0, max_positions=None, hold_buffer=True, stops=True,
                  position_cap=None, min_cash=None, slippage_pct=None, buffer_rank=None, stop_mult=None):
         s, r = cfg.strategy, cfg.risk
-        self.universe, self.cfg = list(universe), cfg
+        self.universe, self.cfg = _keep(universe), cfg
         self.capital = capital
         self.max_positions = max_positions or s.max_positions
         self.position_cap = position_cap if position_cap is not None else r.max_position_inr
@@ -54,7 +81,7 @@ class Momentum(_StockStrategy):
 
     def plan(self, mkt, i, held):
         s = self.cfg.strategy
-        syms = [u for u in self.universe if u in mkt.adj_ff.columns]
+        syms = members_at(self.universe, mkt, i)
         adj = mkt.adj_ff[syms]
         scores = momentum_scores(adj, i, s.lookback_days, s.skip_days)
         passing = _above_dma(adj, i, s.ma_days)
@@ -73,7 +100,7 @@ class MomLowVol(Momentum):
 
     def plan(self, mkt, i, held):
         s = self.cfg.strategy
-        syms = [u for u in self.universe if u in mkt.adj_ff.columns]
+        syms = members_at(self.universe, mkt, i)
         adj = mkt.adj_ff[syms]
         scores = mom_lowvol_scores(adj, i, s.lookback_days, s.skip_days)
         passing = _above_dma(adj, i, s.ma_days)
@@ -103,7 +130,7 @@ class Breakout:
     max_positions, slippage_pct, min_cash = 3, 0.004, 0.0
 
     def __init__(self, universe, cfg):
-        self.universe, self.cfg = list(universe), cfg
+        self.universe, self.cfg = _keep(universe), cfg
         self.capital = cfg.risk.high_risk_max_capital
         self.position_cap = self.capital / self.max_positions
 
@@ -111,7 +138,7 @@ class Breakout:
         return week_end_days(mkt.calendar)
 
     def plan(self, mkt, i, held):
-        syms = [u for u in self.universe if u in mkt.adj_ff.columns and u not in held]
+        syms = [u for u in members_at(self.universe, mkt, i) if u not in held]
         if i < 252 or not syms:
             return Plan()
         adj = mkt.adj_ff[syms]
@@ -132,7 +159,7 @@ class Swing:
     max_positions, ma_days, rsi_below, exit_sma = 5, 200, 10.0, 5
 
     def __init__(self, universe, cfg, capital=50_000.0):
-        self.universe, self.cfg, self.capital = list(universe), cfg, capital
+        self.universe, self.cfg, self.capital = _keep(universe), cfg, capital
         self.position_cap = cfg.risk.max_position_inr
         self.min_cash = cfg.risk.min_cash_inr
         self.slippage_pct = cfg.costs.slippage_pct
@@ -143,7 +170,7 @@ class Swing:
 
     def _indicators(self, mkt):
         if self._cache is None or self._cache[0] is not mkt.adj:
-            syms = [u for u in self.universe if u in mkt.adj_ff.columns]
+            syms = [u for u in pool_symbols(self.universe, mkt) if u in mkt.adj_ff.columns]
             ff = mkt.adj_ff[syms]
             self._cache = (mkt.adj, syms, rsi(ff, 2), ff.rolling(self.exit_sma).mean())
         return self._cache[1:]
@@ -154,7 +181,7 @@ class Swing:
         syms, r, sma = self._indicators(mkt)
         real = mkt.adj[syms].iloc[i].notna()                     # act only on real bars, not forward-filled ones
         above = _above_dma(mkt.adj_ff[syms], i, self.ma_days)
-        cand = real & above & (r.iloc[i] < self.rsi_below) & ~pd.Series([s in held for s in syms], index=syms)
+        cand = real & above & (r.iloc[i] < self.rsi_below) & ~pd.Series([s in held for s in syms], index=syms) & member_mask(self.universe, i, syms)
         buys = list(r.iloc[i][cand].sort_values(kind="stable").index)
         close = mkt.adj_ff[syms].iloc[i]
         sells = [s for s in syms if s in held and real[s] and close[s] > sma.iloc[i][s]]
@@ -226,7 +253,7 @@ class GapDrift:
     max_positions, ma_days, jump, vol_mult, vol_window, min_real = 5, 200, 0.05, 3.0, 50, 40
 
     def __init__(self, universe, cfg, capital=50_000.0):
-        self.universe, self.cfg, self.capital = list(universe), cfg, capital
+        self.universe, self.cfg, self.capital = _keep(universe), cfg, capital
         self.position_cap, self.min_cash = cfg.risk.max_position_inr, cfg.risk.min_cash_inr
         self.slippage_pct = cfg.costs.slippage_pct
         self._cache = None
@@ -236,7 +263,7 @@ class GapDrift:
 
     def _indicators(self, mkt):
         if self._cache is None or self._cache[0] is not mkt.adj:
-            syms = [u for u in self.universe if u in mkt.adj.columns]
+            syms = pool_symbols(self.universe, mkt)
             adj, vol = mkt.adj[syms], mkt.volume[syms]
             ret = adj / adj.shift(1) - 1                          # NaN unless both days are real bars
             vavg = vol.shift(1).rolling(self.vol_window, min_periods=self.min_real).mean()
@@ -249,7 +276,7 @@ class GapDrift:
         syms, ret, ratio = self._indicators(mkt)
         above = _above_dma(mkt.adj_ff[syms], i, self.ma_days)
         held_mask = pd.Series([s in held for s in syms], index=syms)
-        fire = (ret.iloc[i] >= self.jump) & (ratio.iloc[i] >= self.vol_mult) & above & ~held_mask
+        fire = (ret.iloc[i] >= self.jump) & (ratio.iloc[i] >= self.vol_mult) & above & ~held_mask & member_mask(self.universe, i, syms)
         return Plan(buys=list(ratio.iloc[i][fire].sort_values(ascending=False, kind="stable").index))
 
 
@@ -281,7 +308,7 @@ class LowVol(_StockStrategy):
 
     def plan(self, mkt, i, held):
         s = self.cfg.strategy
-        syms = [u for u in self.universe if u in mkt.adj_ff.columns]
+        syms = members_at(self.universe, mkt, i)
         adj = mkt.adj_ff[syms]
         if i < s.lookback_days:
             return Plan()

@@ -14,13 +14,14 @@ SPLIT_RATIOS = (2, 3, 4, 5, 10)
 _PRICE_COLS = ["open", "high", "low", "close", "adj_close"]
 
 
-def fix_unadjusted_splits(df: pd.DataFrame, symbol: str = ""):
+def fix_unadjusted_splits(df: pd.DataFrame, symbol: str = "", allowed=None):
     """Repair stock splits Yahoo left unadjusted (seen on CGCL, GPIL, MOTILALOFS on 2024-01-01).
 
     An event is a one-day fall to ~1/k of the previous close (k in 2,3,4,5,10, within 4%), on volume at least the
     median of the previous 20 bars, that does not rebound over the following 5 bars. Earlier prices are
     divided by k and earlier volume multiplied by k. Demergers (non-integer ratios) and crashes that rebound
-    are left alone. Returns (frame, [(date, k), ...]).
+    are left alone. If `allowed` (recorded split dates from Yahoo) is given, an event is repaired only when a recorded
+    split lies within 5 calendar days, so a real collapse is never erased. Returns (frame, [(date, k), ...]).
     """
     out, events = df.copy(), []
     close, vol = df["close"], df["volume"]
@@ -33,6 +34,8 @@ def fix_unadjusted_splits(df: pd.DataFrame, symbol: str = ""):
         if len(base) < 5 or not vol.iloc[pos] >= base.median():     # a split does not make trading quieter
             continue
         if close.iloc[pos:pos + 5].max() > 1.3 * close.iloc[pos]:
+            continue
+        if allowed is not None and not any(abs((df.index[pos] - pd.Timestamp(a)).days) <= 5 for a in allowed):
             continue
         out.iloc[:pos, [out.columns.get_loc(c) for c in _PRICE_COLS]] /= k
         out.iloc[:pos, out.columns.get_loc("volume")] *= k

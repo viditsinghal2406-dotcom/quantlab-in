@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from app.costs import charges
+from app.market import STALE_DAYS
 from app.risk import Order, Portfolio, Position, check_batch, position_budget, position_size
 
 
@@ -80,10 +81,14 @@ def run(strategy, mkt, start, end, cfg, scale_limits: bool = True) -> Result:
             sells = []
             for sym, why in list(pending_sells.items()):
                 b = bar(sym, i)
-                if b is None:
-                    continue                                    # no bar: exit moves to the next available open
                 h = held[sym]
-                gross = h["units"] * b[1]
+                if b is None:
+                    if why != "stale":
+                        continue                                # no bar: exit moves to the next available open
+                    gross = h["last_value"]                     # data ended (delisted/suspended): last real close
+                    rej["stale exit at last close (data ended)"] += 1
+                else:
+                    gross = h["units"] * b[1]
                 px = gross / h["qty"]
                 sells.append((Order(sym, "SELL", h["qty"], px), why, gross))
             if sells:
@@ -166,6 +171,9 @@ def run(strategy, mkt, start, end, cfg, scale_limits: bool = True) -> Result:
         # ---- 3. stops and time exits, queued for tomorrow's open
         for sym, h in held.items():
             if sym in pending_sells:
+                continue
+            if i >= STALE_DAYS and mkt.adj.iloc[i - STALE_DAYS:i + 1, mkt.adj.columns.get_loc(sym)].isna().all():
+                pending_sells[sym] = "stale"                    # no real bar for more than STALE_DAYS: exit
                 continue
             c = mkt.adj_ff.iat[i, mkt.adj_ff.columns.get_loc(sym)]
             if math.isnan(c):
