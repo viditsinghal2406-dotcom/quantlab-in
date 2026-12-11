@@ -9,90 +9,118 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.backtest import run
+from app.backtest import Result, run
 from app.config import ROOT, load_config
 from app.data.base import DataError
 from app.data.cache import CachedSource
+from app.data.cash import extend_cash_gap
 from app.data.constituents import get_constituents
 from app.data.fetch import ETFS, universe_symbols
-from app.data.validate import clean
+from app.data.validate import clean_basic
 from app.data.yf import YFinanceSource
 from app.market import Market
-from app.metrics import kill_switch_date, summarize
-from app.strategies import BuyHold, ETFRotation, LowVol, Momentum, Breakout, high_risk_momentum
+from app.metrics import kill_switch_date, pnl_by_symbol, summarize
+from app.strategies import BuyHold, Breakout, ETFRotation, LowVol, Momentum, high_risk_momentum
 
 START, SPLIT = "2016-01-01", "2022-12-31"
+FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year of lookback first
+FLAT_CASH = 0.065
 
 
-def load_market(cfg, end: str, history_start=None):
+def _market(frames, cal):
+    """Repair the cash proxy, then build the Market with LIQUIDBEES' daily return as the cash rate."""
+    lb = frames["LIQUIDBEES"].copy()
+    lb["adj_close"], info = extend_cash_gap(lb["adj_close"])
+    frames["LIQUIDBEES"] = lb
+    rate = clean_basic(lb, cal, drop_zero_volume=False)["adj_close"].pct_change().reindex(cal).fillna(0.0)
+    return Market.from_frames(frames, "^NSEI", cash_rate=rate, keep_zero_volume=set(ETFS)), info
+
+
+def load_market(cfg, end: str):
     src = CachedSource(YFinanceSource(), cfg.data.cache_dir)
     frames, missing = {}, []
     for s in universe_symbols(cfg.data.cache_dir):
         try:
-            frames[s] = src.get_daily(s, history_start or cfg.data.history_start, end)
+            frames[s] = src.get_daily(s, cfg.data.history_start, end)
         except DataError:
             missing.append(s)
-    cal = frames["^NSEI"].index
-    lb = clean(frames["LIQUIDBEES"], cal, drop_zero_volume=False)["adj_close"].pct_change().reindex(cal).fillna(0.0)
-    return Market.from_frames(frames, "^NSEI", cash_rate=lb, keep_zero_volume=set(ETFS)), missing
+    mkt, info = _market(frames, frames["^NSEI"].index)
+    mkt.cash_gap = info
+    return mkt, missing
 
 
 def flat_cash(mkt: Market, annual: float) -> Market:
+    """Same market, but idle cash earns a flat rate (the cash ETF's own prices still drive strategy C's hurdle)."""
     m = copy.copy(mkt)
     m.cash_rate = pd.Series((1 + annual) ** (1 / 252) - 1, index=mkt.calendar)
     return m
 
 
-def combine(name, results, cash_rate):
+def combine(name, parts):
     """Sum independent sub-portfolios into one result (D)."""
-    eq = sum(r.equity for r in results)
-    tr = pd.concat([r.trades for r in results]).sort_values("date", kind="stable").reset_index(drop=True)
-    from app.backtest import Result
-    return Result(name, eq, tr, sum(r.final_cash for r in results), sum(r.total_charges for r in results),
-                  sum(r.total_slippage for r in results), {}, sum(r.exposure for r in results) / len(results))
+    eq = sum(r.equity for r in parts)
+    tr = pd.concat([r.trades for r in parts]).sort_values("date", kind="stable").reset_index(drop=True)
+    expo = sum(r.exposure_series * r.equity for r in parts) / eq
+    rej = {}
+    for r in parts:
+        for k, v in r.rejections.items():
+            rej[k] = rej.get(k, 0) + v
+    ov = {}
+    for r in parts:
+        for k, v in r.open_value.items():
+            ov[k] = ov.get(k, 0.0) + v
+    return Result(name, eq, tr, sum(r.final_cash for r in parts), sum(r.total_charges for r in parts),
+                  sum(r.total_slippage for r in parts), rej, float(expo.mean()), expo, ov)
+
+
+def run_d(cfg, mkt, end, n100, **kw):
+    half, floor = cfg.risk.capital_inr / 2, cfg.risk.min_cash_inr / 2
+    a = run(Momentum(n100, cfg, name="D / A sleeve", capital=half, max_positions=3, min_cash=floor), mkt, START, end, cfg, **kw)
+    c = run(ETFRotation(cfg, capital=half, min_cash=floor), mkt, START, end, cfg, **kw)
+    return combine("D: Blend (50% A, 50% C)", [a, c]), a, c
 
 
 def run_all(cfg, mkt: Market, end: str):
     d = cfg.data.cache_dir
-    n100 = [s for s in get_constituents("nifty100", d) if s in mkt.adj.columns]
-    n500 = [s for s in get_constituents("nifty500", d) if s in mkt.adj.columns]
-    mid_small = [s for s in set(get_constituents("niftymidcap150", d)) | set(get_constituents("niftysmallcap250", d))
-                 if s in mkt.adj.columns]
-    half = cfg.risk.capital_inr / 2
-    floor_half = cfg.risk.min_cash_inr / 2
+    have = set(mkt.adj.columns)
+    n100 = [s for s in get_constituents("nifty100", d) if s in have]
+    n500 = [s for s in get_constituents("nifty500", d) if s in have]
+    mid_small = [s for s in set(get_constituents("niftymidcap150", d)) | set(get_constituents("niftysmallcap250", d)) if s in have]
+    go = lambda st, m=mkt, **kw: run(st, m, START, end, cfg, **kw)
     out = {}
-    go = lambda st, m=mkt: run(st, m, START, end, cfg)
     out["Benchmark: NIFTYBEES buy & hold"] = go(BuyHold("NIFTYBEES", cfg, START))
     out["A: Momentum"] = go(Momentum(n100, cfg))
     out["B: Low volatility"] = go(LowVol(n100, cfg))
     out["C: ETF rotation"] = go(ETFRotation(cfg))
-    a3 = go(Momentum(n100, cfg, name="D/A part", capital=half, max_positions=3, min_cash=floor_half))
-    c_half = go(ETFRotation(cfg, capital=half, min_cash=floor_half))
-    out["D: Blend (50% A, 50% C)"] = combine("D: Blend (50% A, 50% C)", [a3, c_half], mkt.cash_rate)
+    out["D: Blend (50% A, 50% C)"], a_sleeve, c_sleeve = run_d(cfg, mkt, end, n100)
+    out["D / A sleeve alone (3 positions, 25k)"], out["D / C sleeve alone (25k)"] = a_sleeve, c_sleeve
     out["E: Small/mid-cap momentum (HIGH RISK)"] = go(high_risk_momentum(mid_small, cfg))
     out["F: 52-week breakout (HIGH RISK)"] = go(Breakout(n500, cfg))
-    # ablations of A
+    # ablations of A (shown, not adopted)
     out["A without hold buffer"] = go(Momentum(n100, cfg, hold_buffer=False))
     out["A without stops"] = go(Momentum(n100, cfg, stops=False))
     out["A without buffer or stops"] = go(Momentum(n100, cfg, hold_buffer=False, stops=False))
-    # cash-rate sensitivity (flat 6.5% p.a. instead of the LIQUIDBEES series) for A, C and the benchmark
-    m65 = flat_cash(mkt, 0.065)
-    out["A (cash 6.5% flat)"] = go(Momentum(n100, cfg), m65)
-    out["C (cash 6.5% flat)"] = go(ETFRotation(cfg), m65)
+    # sensitivity: literal fixed-rupee position limits (idle cash builds up as equity grows)
+    out["A (fixed Rs10k cap)"] = go(Momentum(n100, cfg), scale_limits=False)
+    out["E (fixed cap)"] = go(high_risk_momentum(mid_small, cfg), scale_limits=False)
+    # sensitivity: idle cash earns a flat 6.5% p.a. instead of the LIQUIDBEES series
+    m65 = flat_cash(mkt, FLAT_CASH)
     out["Benchmark (cash 6.5% flat)"] = go(BuyHold("NIFTYBEES", cfg, START), m65)
+    out["A (cash 6.5% flat)"] = go(Momentum(n100, cfg), m65)
+    out["B (cash 6.5% flat)"] = go(LowVol(n100, cfg), m65)
+    out["C (cash 6.5% flat)"] = go(ETFRotation(cfg), m65)
+    out["D (cash 6.5% flat)"] = run_d(cfg, m65, end, n100)[0]
+    out["E (cash 6.5% flat)"] = go(high_risk_momentum(mid_small, cfg), m65)
+    out["F (cash 6.5% flat)"] = go(Breakout(n500, cfg), m65)
     return out
 
 
-FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year of lookback first
-
-
 def run_etf_full_history(cfg, end: str):
-    """C and the benchmark on each ETF's full available history (2010 onward), with its own cash-rate series."""
+    """C and the benchmark on each ETF's full available history (2010 onward)."""
     src = CachedSource(YFinanceSource(), cfg.data.cache_dir)
     frames = {s: src.get_daily(s, "2003-01-01", end) for s in ["^NSEI", *ETFS]}
-    cal = frames["^NSEI"].index
-    lb = clean(frames["LIQUIDBEES"], cal, drop_zero_volume=False)["adj_close"].pct_change().reindex(cal).fillna(0.0)
-    m = Market.from_frames(frames, "^NSEI", cash_rate=lb, keep_zero_volume=set(ETFS))
+    m, info = _market(frames, frames["^NSEI"].index)
+    m.cash_gap = info
     return m, {"C: ETF rotation (full history, 2010+)": run(ETFRotation(cfg), m, FULL_START, end, cfg),
                "Benchmark: NIFTYBEES (full history, 2010+)": run(BuyHold("NIFTYBEES", cfg, FULL_START), m, FULL_START, end, cfg)}
 
@@ -103,29 +131,30 @@ def main(end: str):
     results = run_all(cfg, mkt, end)
     mfull, full_results = run_etf_full_history(cfg, end)
     results.update(full_results)
-    table = {}
+    m65 = flat_cash(mkt, FLAT_CASH)
+    table, pnl = {}, {}
     for name, r in results.items():
         is_full = "full history" in name
-        cash = mfull.cash_rate if is_full else (mkt.cash_rate if "6.5%" not in name else flat_cash(mkt, 0.065).cash_rate)
+        cash = mfull.cash_rate if is_full else (m65.cash_rate if "6.5%" in name else mkt.cash_rate)
         table[name] = {"full": summarize(r, cash),
                        "p1": None if is_full else summarize(r, cash, START, SPLIT),
                        "p2": None if is_full else summarize(r, cash, "2023-01-01", None),
-                       "kill_switch": kill_switch_date(r.equity), "exposure": r.exposure,
-                       "rejections": r.rejections, "n_trades": len(r.trades)}
+                       "kill_switch": kill_switch_date(r.equity), "rejections": r.rejections, "n_trades": len(r.trades)}
+        pnl[name] = pnl_by_symbol(r)
     out = Path(ROOT) / "output"
     out.mkdir(exist_ok=True)
     with open(out / "results.pkl", "wb") as f:
-        pickle.dump({"results": results, "table": table, "missing": missing, "end": end,
-                     "cash_rate": mkt.cash_rate, "cash_rate_full": mfull.cash_rate,
-                     "split_events": mkt.split_events}, f)
+        pickle.dump({"results": results, "table": table, "pnl": pnl, "missing": missing, "end": end,
+                     "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
     for per in ("p1", "p2", "full"):
         print(f"\n== {dict(p1='2016-2022', p2='2023-latest', full='whole run')[per]} ==")
         for name, t in table.items():
             s = t[per]
             if s is None or (per == "full" and "full history" not in name):
                 continue
-            print(f"{name[:42]:42s} CAGR {s['cagr']*100:6.1f}%  DD {s['max_dd']*100:6.1f}%  Sharpe {s['sharpe']:5.2f}  "
-                  f"worstM {s['worst_month']*100:6.1f}%  tr/yr {s['trades_per_year']:5.1f}  costs {s['total_costs']:8.0f}")
+            print(f"{name[:40]:40s} CAGR {s['cagr']*100:6.1f}%  DD {s['max_dd']*100:6.1f}%  Sharpe {s['sharpe']:5.2f}  "
+                  f"worstM {s['worst_month']*100:6.1f}%  tr/yr {s['trades_per_year']:5.1f}  expo {s['exposure']*100:3.0f}%  costs {s['total_costs']:7.0f}")
+    print("cash gap fill:", mkt.cash_gap)
 
 
 if __name__ == "__main__":

@@ -33,13 +33,15 @@ class Result:
     total_slippage: float
     rejections: dict
     exposure: float
+    exposure_series: pd.Series = None
+    open_value: dict = field(default_factory=dict)     # symbol -> value of positions still held at the end
 
 
 def _pos(mkt, x) -> int:
     return x if isinstance(x, int) else mkt.position(x)
 
 
-def run(strategy, mkt, start, end, cfg) -> Result:
+def run(strategy, mkt, start, end, cfg, scale_limits: bool = True) -> Result:
     i0, i1 = _pos(mkt, start), _pos(mkt, end)
     if isinstance(end, str):
         i1 = int(mkt.calendar.searchsorted(pd.Timestamp(end), side="right")) - 1
@@ -53,7 +55,7 @@ def run(strategy, mkt, start, end, cfg) -> Result:
     pending_buys: list[str] = []
     signal_days = strategy.signal_days(mkt)
     trades, rej = [], Counter()
-    equity, exposure = {}, []
+    equity, exposure = {}, {}
 
     def mark(sym, i):
         p = mkt.adj_ff.iat[i, mkt.adj_ff.columns.get_loc(sym)]
@@ -108,8 +110,13 @@ def run(strategy, mkt, start, end, cfg) -> Result:
             if slots > 0 and avail:
                 n_buys = min(slots, len(avail))
                 value_now = cash + sum(values[s] for s in held)
-                est = n_buys * charges("BUY", 1, limits.max_position_inr, cfg.costs).total
-                budget = position_budget(value_now, est, limits, cash=cash, n_buys=n_buys)
+                # Rupee limits are fractions of the strategy's capital: scale them with current equity so gains are
+                # reinvested instead of sitting idle (scale_limits=False keeps the literal fixed-rupee limits).
+                scale = value_now / strategy.capital if scale_limits else 1.0
+                lim = dataclasses.replace(limits, max_position_inr=limits.max_position_inr * scale,
+                                          min_cash_inr=limits.min_cash_inr * scale)
+                est = n_buys * charges("BUY", 1, lim.max_position_inr, cfg.costs).total
+                budget = position_budget(value_now, est, lim, cash=cash, n_buys=n_buys)
                 orders, meta = [], {}
                 for s, (o, ao) in avail:
                     if len(orders) >= slots:
@@ -124,7 +131,7 @@ def run(strategy, mkt, start, end, cfg) -> Result:
                 pf = Portfolio(cash, {s: Position(h["qty"], mark(s, i - 1) / h["qty"]) for s, h in held.items()},
                                orders_today=orders_today)
                 ok, bad = check_batch(orders, pf, {o.symbol: o.price for o in orders},
-                                      lambda o: charges("BUY", o.qty, o.price, cfg.costs, kind=kind_of(o.symbol)).total, limits)
+                                      lambda o: charges("BUY", o.qty, o.price, cfg.costs, kind=kind_of(o.symbol)).total, lim)
                 for o, why in bad:
                     for w in why:
                         rej[w] += 1
@@ -154,7 +161,7 @@ def run(strategy, mkt, start, end, cfg) -> Result:
         vals = {s: mark(s, i) for s in held}
         total = cash + sum(vals.values())
         equity[date] = total
-        exposure.append(sum(vals.values()) / total if total else 0.0)
+        exposure[date] = sum(vals.values()) / total if total else 0.0
 
         # ---- 3. stops and time exits, queued for tomorrow's open
         for sym, h in held.items():
@@ -183,4 +190,5 @@ def run(strategy, mkt, start, end, cfg) -> Result:
 
     tr = pd.DataFrame(trades, columns=["date", "symbol", "side", "qty", "price", "value", "charges", "slippage", "reason"])
     return Result(strategy.name, pd.Series(equity), tr, cash, float(tr["charges"].sum()), float(tr["slippage"].sum()),
-                  dict(rej), float(sum(exposure) / len(exposure)) if exposure else 0.0)
+                  dict(rej), float(sum(exposure.values()) / len(exposure)) if exposure else 0.0,
+                  pd.Series(exposure), {s: h["last_value"] for s, h in held.items()})

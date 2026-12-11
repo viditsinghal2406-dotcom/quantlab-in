@@ -92,6 +92,31 @@ def test_daily_order_cap_spreads_a_full_rotation_over_days():
     assert res.rejections.get("order cap retried", 0) >= 1
 
 
+def _grown_market():
+    aaa = np.full(60, 100.0); aaa[10:] = 500.0                     # AAA quintuples while held
+    return market({"AAA": frame(60, open_=aaa, close=aaa), "BBB": frame(60)})
+
+
+def test_position_cap_scales_with_equity_so_gains_are_not_left_idle():
+    strat = Scripted(buys={5: ["AAA"], 15: ["BBB"]}, max_positions=2)
+    res = run(strat, _grown_market(), 0, 59, CFG)
+    bbb = res.trades[res.trades.symbol == "BBB"].iloc[0]
+    # equity ~90k vs 50k start -> cap ~ 10,000 * 1.8 = 18,000 (a fixed cap would give ~9,900)
+    assert 15_000 < bbb["value"] <= 18_100
+
+
+def test_fixed_cap_sensitivity_keeps_the_literal_rupee_limit():
+    strat = Scripted(buys={5: ["AAA"], 15: ["BBB"]}, max_positions=2)
+    res = run(strat, _grown_market(), 0, 59, CFG, scale_limits=False)
+    assert res.trades[res.trades.symbol == "BBB"].iloc[0]["value"] <= 10_000
+
+
+def test_exposure_series_is_stored_per_day():
+    res = run(Scripted(buys={5: ["AAA"]}), market({"AAA": frame(40)}), 0, 39, CFG)
+    assert len(res.exposure_series) == 40
+    assert res.exposure_series.iloc[0] == 0 and 0.15 < res.exposure_series.iloc[-1] < 0.25   # ~10k of 50k
+
+
 def test_costs_are_recorded_once_per_trade():
     mkt = market({"AAA": frame(40)})
     res = run(Scripted(buys={5: ["AAA"]}, sells={20: ["AAA"]}), mkt, 0, 39, CFG)

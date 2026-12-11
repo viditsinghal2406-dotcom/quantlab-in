@@ -45,3 +45,18 @@ def test_kill_switch_date_is_first_day_15_percent_below_peak():
     e = eq([100, 110, 100, 93.5, 90, 120])                                     # 93.5 = 110 * 0.85
     assert kill_switch_date(e) == e.index[3]
     assert kill_switch_date(eq([100, 101, 99])) is None
+
+
+def test_pnl_by_symbol_and_turnover():
+    from app.backtest import Result
+    from app.metrics import pnl_by_symbol, summarize
+    tr = pd.DataFrame([
+        dict(date=pd.Timestamp("2020-01-03"), symbol="AAA", side="BUY", qty=10, price=100.0, value=1000.0, charges=2.0, slippage=1.0, reason="signal"),
+        dict(date=pd.Timestamp("2020-02-03"), symbol="AAA", side="SELL", qty=10, price=120.0, value=1200.0, charges=20.0, slippage=1.0, reason="signal"),
+        dict(date=pd.Timestamp("2020-01-03"), symbol="BBB", side="BUY", qty=5, price=100.0, value=500.0, charges=2.0, slippage=1.0, reason="signal")])
+    e = eq([1000, 1010, 1020, 1030])
+    r = Result("t", e, tr, 0.0, 24.0, 3.0, {}, 0.5, pd.Series(0.5, index=e.index), {"BBB": 450.0})
+    p = pnl_by_symbol(r)
+    assert p["AAA"] == pytest.approx(1200 - 1000 - 2 - 20) and p["BBB"] == pytest.approx(450 - 500 - 2)
+    s = summarize(r, pd.Series(0.0, index=e.index))
+    assert s["turnover_per_year"] > 0 and s["exposure"] == pytest.approx(0.5)

@@ -58,4 +58,16 @@ def summarize(result, cash_rate: pd.Series, start=None, end=None) -> dict:
         "trades_per_year": len(tr) / years, "charges": float(tr["charges"].sum()),
         "slippage": float(tr["slippage"].sum()), "total_costs": costs,
         "cost_drag_pct_per_year": costs / float(e.mean()) / years * 100, "end_value": float(e.iloc[-1]),
+        "turnover_per_year": float(tr["value"].sum()) / float(e.mean()) / years,   # traded value / average equity
+        "exposure": float(result.exposure_series.loc[e.index[0]:e.index[-1]].mean()) if result.exposure_series is not None else math.nan,
     }
+
+
+def pnl_by_symbol(result) -> pd.Series:
+    """Net rupee P&L per symbol: sells - buys - charges, plus the value of anything still held at the end."""
+    t = result.trades
+    sign = t["side"].map({"BUY": -1.0, "SELL": 1.0})
+    pnl = (sign * t["value"] - t["charges"]).groupby(t["symbol"]).sum()
+    for sym, v in result.open_value.items():
+        pnl[sym] = pnl.get(sym, 0.0) + v
+    return pnl.sort_values(ascending=False)
