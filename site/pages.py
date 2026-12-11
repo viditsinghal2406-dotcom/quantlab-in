@@ -2,6 +2,7 @@
 from html import escape as e
 
 P1, P2 = "2016–2022", "2023–latest"
+VER = "0"          # asset version, set by write_pages so browsers never mix new pages with old CSS/JS
 NAV = [("index.html", "Home"), ("strategies.html", "Strategies"), ("compare.html", "Compare"), ("explain.html", "Plain English"),
        ("method.html", "Method"), ("roadmap.html", "Roadmap")]
 
@@ -30,14 +31,14 @@ def shell(title, body, active, desc="Research on whether rules-based Indian stoc
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · quantlab-in</title><meta name="description" content="{e(desc)}">
 <script>try{{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
-<link rel="stylesheet" href="assets/style.css"></head><body>
+<link rel="stylesheet" href="assets/style.css?v={VER}"></head><body>
 <div id="progress"></div><div class="ticker"><div class="track" id="tk"></div></div>
 <nav class="top"><div class="wrap"><a class="brand" href="index.html"><i></i>quantlab-in</a><div class="links">{nav}<a href="https://github.com/viditsinghal2406-dotcom/quantlab-in" target="_blank" rel="noopener">GitHub ↗</a></div><button id="themebtn" title="Switch light or dark theme">THEME</button></div></nav>
 <main>{body}</main>
-<footer><div class="wrap"><div><b>© 2026 Vidit Singhal.</b> Research and code by <a href="https://github.com/viditsinghal2406-dotcom" target="_blank" rel="noopener">Vidit Singhal</a>.</div><div><b>Research only. Not financial advice.</b> Nothing here is a recommendation to buy or sell anything, and past results do not predict future returns.
+<footer><div class="wrap"><div><b>© 2026 Vidit Singhal.</b> Research and code by <a href="https://github.com/viditsinghal2406-dotcom" target="_blank" rel="noopener">Vidit Singhal</a>.</div><div>Made with the help of AI coding assistants; research direction, checks and conclusions by Vidit Singhal.</div><div><b>Research only. Not financial advice.</b> Nothing here is a recommendation to buy or sell anything, and past results do not predict future returns.
 This site shows a research project: no live trading, no broker connection, no positions.</div>
 <div>Data to <span id="endd"></span>. Every result figure on this site is generated from the project's results file. The descriptions and assumptions (rules, cost rates, thresholds) are written by hand and documented in the repository.</div></div></footer>
-<script src="assets/data.js"></script><script>document.getElementById('endd').textContent=window.DATA.end</script><script src="assets/charts.js"></script>
+<script src="assets/data.js?v={VER}"></script><script>document.getElementById('endd').textContent=window.DATA.end</script><script src="assets/charts.js?v={VER}"></script>
 </body></html>"""
 
 
@@ -166,7 +167,7 @@ def index_page(d):
         f'<a class="scard" href="s-{s["id"]}.html"><div class="id">{s["id"]}{" · HIGH RISK" if s["risk"] else ""}</div><div class="nm">{e(s["name"])}</div>'
         f'<div class="row"><div class="sh">{num(s["m"]["pit"]["p1"]["sharpe"])}<small>Sharpe {P1}</small></div><div data-spark="{s["id"]}"></div></div></a>' for s in S)
     body = f"""<div class="wrap"><div class="statusbar"><span><i></i><b>Data through {d['end']}</b></span><span>Universe: point-in-time</span><span>Costs: real Zerodha charges</span><span>Mode: research only</span></div>
-<section class="hero"><canvas id="stream"></canvas>
+<section class="hero" style="position:relative"><canvas id="stream" style="position:absolute;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none"></canvas>
 <div class="eyebrow">Research lab · Indian equities · 2016–{d['end'][:4]}</div>
 <h1>{head}</h1>
 <p class="lead">We replayed ten years of the Indian stock market with real trading costs and asked a plain question: would any of these rulebooks have beaten just buying the Nifty 50 index fund? Then we removed a common flattering mistake, and most of the apparent edge went away.</p>
@@ -199,7 +200,8 @@ def index_page(d):
 <div class="grid2">{chart('churn', 'Trades per year against costs', 'Each dot is a strategy. More trading, more costs.')}
 {chart('corr', 'Do they move together?', 'Correlation of monthly returns. IDX is the index fund.')}</div></section>
 <section><div class="card about hud"><div class="av">VS</div><div><span class="no" style="font:600 11.5px var(--mono);letter-spacing:.18em;color:var(--pit);text-transform:uppercase">About</span><h3 style="font-size:20px;margin:.2em 0">Vidit Singhal</h3>
-<p style="color:var(--mute);margin:0">Built and tested these strategies, and the data, cost and back-test code behind them. The code, tests and every number are open on <a href="https://github.com/viditsinghal2406-dotcom/quantlab-in" target="_blank" rel="noopener">GitHub</a>. A research project, not advice.</p></div></div></section></div>"""
+<p style="color:var(--mute);margin:0">Built and tested these strategies, and the data, cost and back-test code behind them. The code, tests and every number are open on <a href="https://github.com/viditsinghal2406-dotcom/quantlab-in" target="_blank" rel="noopener">GitHub</a>. A research project, not advice.</p>
+<p style="color:var(--mute);margin:.6em 0 0;font-size:14px"><b style="color:var(--text)">How it was made.</b> I used AI coding assistants to work faster on the code, the charts and the drafts. The research questions, the pass rules, the checks and the conclusions are mine, and every result comes from code and tests in the repository that anyone can re-run.</p></div></div></section></div>"""
     return shell("Do trading strategies beat the index?", body, "index.html")
 
 
@@ -328,6 +330,12 @@ def roadmap_page(d):
 
 
 def write_pages(out, d):
+    global VER
+    import hashlib
+    h = hashlib.md5()
+    for f in sorted((out / "assets").iterdir()):
+        h.update(f.read_bytes())
+    VER = h.hexdigest()[:8]
     (out / "index.html").write_text(index_page(d), encoding="utf-8")
     (out / "strategies.html").write_text(strategies_page(d), encoding="utf-8")
     (out / "compare.html").write_text(compare_page(d), encoding="utf-8")
