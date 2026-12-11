@@ -41,3 +41,10 @@ Anything else is reported as "not distinguishable from NIFTYBEES". New strategie
 ## Data gate for BANKBEES, PSUBNKBEES, CPSEETF (run before the backtest)
 List days with an adjusted move above 15%, jumps in the close/adjusted-close ratio, and open-price anomalies; compare yearly returns with
 ^NSEBANK (BANKBEES) and ^CNXPSUBANK (PSUBNKBEES) where Yahoo has them. Results and any exclusions are appended below before the run.
+
+### Data gate result (2026-12-12, before the run)
+- BANKBEES and PSUBNKBEES carry the same 2019-12-19/20 bad ticks as NIFTYBEES/GOLDBEES (-90% then +899%); the existing glitch filter drops those rows. CPSEETF has none.
+- After cleaning, the largest adjusted moves are real events: BANKBEES -14.4% 2020-03-23 (COVID crash), PSUBNKBEES +16.1% 2017-10-25 (PSU bank recapitalisation announcement), CPSEETF +11.9% 2024-06-04 (election-result day). No close/adjusted-close jumps above 3%.
+- Calendar-year returns match ^NSEBANK (BANKBEES) and ^CNXPSUBANK (PSUBNKBEES) within about 1-2 points every year from 2016 (dividends explain the gap). CPSEETF has no index series on Yahoo, so that comparison was not possible.
+- Open prices: opens more than 5% from the same-day close on 37 (BANKBEES), 114 (PSUBNKBEES) and 53 (CPSEETF) of 3,069 days, so ETF fills at the close, as for C.
+- Exclusions: none. All three stay in I's candidate list.

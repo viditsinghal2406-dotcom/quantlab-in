@@ -12,7 +12,7 @@ from app.data.cache import CachedSource
 from app.data.constituents import get_constituents
 from app.data.yf import YFinanceSource
 
-ETFS = ["NIFTYBEES", "JUNIORBEES", "GOLDBEES", "LIQUIDBEES"]
+ETFS = ["NIFTYBEES", "JUNIORBEES", "GOLDBEES", "LIQUIDBEES", "BANKBEES", "PSUBNKBEES", "CPSEETF"]
 INDEX = ["^NSEI"]
 
 
