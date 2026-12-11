@@ -6,6 +6,7 @@ import html
 import json
 import math
 import pickle
+from quantlab.results_io import load_results
 from pathlib import Path
 
 import pandas as pd
@@ -259,11 +260,11 @@ def pit_section(D, T, e):
 
 def build(path: Path | None = None) -> Path:
     path = path or Path(ROOT) / "output" / "results.pkl"
-    D = pickle.load(open(path, "rb"))
+    D = load_results(path)
     table, results, pnl = D["table"], D["results"], D["pnl"]
     extras = Path(ROOT) / "output" / "pit_extras.pkl"
     if extras.exists():
-        D["pit_extras"] = pickle.load(open(extras, "rb"))
+        D["pit_extras"] = load_results(extras)
     rec = recommendation(table)
     T = table
     B1, B2 = T[BENCH]["p1"], T[BENCH]["p2"]

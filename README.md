@@ -25,7 +25,12 @@ python -m pytest tests -q
 python -m quantlab.run_backtests 2026-12-11   # several minutes, writes output/results.pkl
 python -m quantlab.pit_extras                  # point-in-time diagnostics
 python -m quantlab.report                      # writes output/backtest_report.html
+python -m quantlab.pit_curves                  # point-in-time curves for the site
+PYTHONPATH=. python site/build_site.py         # writes the static site to website/
 ```
 
 ## Rules for changes
 Changes to `costs.py`, `risk.py` or `backtest.py` must keep the test suite green: the live project depends on them. See `docs/PROJECT_STATE.md` for decisions and results.
+
+## Showcase site
+`site/` holds the generator (`build_site.py` reads `output/results.pkl`, `pit_curves.pkl`, `pit_extras.pkl`; `pages.py` writes the HTML; `assets/` has the CSS and the dependency-free SVG chart library). The built site is `website/` (plain static files, no network calls). `.github/workflows/pages.yml` deploys `website/` to GitHub Pages. Preview locally: `python -m http.server 8765 --directory website`.

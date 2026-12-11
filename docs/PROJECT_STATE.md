@@ -35,6 +35,9 @@ Blow-ups (DHFL, IBULHSGFIN etc.) have no Yahoo data so cannot enter universes; t
 - Phase 4-6 (veto adapter, paper, live) belong to the separate live project.
 - Never add Claude attribution to commits or files; the user is the sole author.
 
+## Showcase site
+Built in `website/` (generator in `site/`): home with the equity race, plain-English page, 11 strategy pages, comparison, method, roadmap. All numbers come from the results pickles. Deploy: GitHub Pages via `.github/workflows/pages.yml` (not yet pushed; no remote yet; `gh` CLI not installed).
+
 ## Next
-1. Build the static showcase site (design proposed: overview, a page per strategy, comparison with survivorship caveats, method, roadmap). Awaiting user approval.
+1. Publish: create the GitHub repo, push, enable Pages (Settings > Pages > Source: GitHub Actions).
 2. Roadmap tests, each with its pass rule written first: real earnings dates (NSE/BSE announcements), GDELT news tone, 52-week-high proximity, sector-neutral momentum.

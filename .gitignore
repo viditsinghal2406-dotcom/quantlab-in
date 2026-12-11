@@ -10,3 +10,5 @@ __pycache__/
 reports/
 output/*.pkl
 output/run_log.txt
+.claude/
+output/*_log.txt
