@@ -9,3 +9,4 @@ __pycache__/
 .pytest_cache/
 reports/
 output/*.pkl
+output/run_log.txt

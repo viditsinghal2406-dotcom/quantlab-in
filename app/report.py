@@ -199,10 +199,71 @@ svg.addEventListener('mouseleave',()=>{c.setAttribute('visibility','hidden');tip
 """
 
 
+PIT_NAMES = ["A: Momentum", "B: Low volatility", "D: Blend (50% A, 50% C)", "E: Small/mid-cap momentum (HIGH RISK)",
+             "F: 52-week breakout (HIGH RISK)", "G: Swing pullback", "H: Momentum + low-vol mix", "K: Big-jump drift (earnings proxy)"]
+
+
+def pit_rule(P, T):
+    """Rule 3b on point-in-time results: rank by 2016-22 Sharpe, must beat NIFTYBEES, confirm 2023+."""
+    b1, b2 = T[BENCH]["p1"]["sharpe"], T[BENCH]["p2"]["sharpe"]
+    ranked = sorted(PIT_NAMES, key=lambda n: -P[n]["p1"]["sharpe"])
+    beat = [n for n in ranked if P[n]["p1"]["sharpe"] > b1]
+    ok = [n for n in beat if P[n]["p2"]["sharpe"] > b2]
+    return b1, b2, ranked, beat, ok
+
+
+def pit_section(D, T, e):
+    pit = D["pit"]; P = pit["table"]
+    b1, b2, ranked, beat, ok = pit_rule(P, T)
+    if ok:
+        head = f"<b>{e(ok[0])} passes rule 3b on point-in-time universes</b> (beats NIFTYBEES in both periods)."
+    else:
+        head = (f"<b>STOP: no strategy beats NIFTYBEES buy-and-hold on point-in-time universes.</b> The test is a higher after-cost Sharpe in {P1} "
+                f"(NIFTYBEES {num(b1)}) <i>and</i> in {P2} ({num(b2)}). "
+                + ("Beat it in " + P1 + " only: " + ", ".join(e(n) for n in beat) + ", and none of them confirmed in " + P2 + ". " if beat else "None beat it in " + P1 + ". ")
+                + "The earlier E, K and D results were largely survivorship: they depended on holding stocks that, in real time, were not yet in the index or that stayed in it only because they had risen.")
+    side = [[e(n), num(T[n]["p1"]["sharpe"]), num(P[n]["p1"]["sharpe"]), num(T[n]["p2"]["sharpe"]), num(P[n]["p2"]["sharpe"]),
+             pct(T[n]["p1"]["cagr"]), pct(P[n]["p1"]["cagr"]), pct(P[n]["p1"]["max_dd"], 0), pct(P[n]["p2"]["max_dd"], 0)] for n in PIT_NAMES if n in T and n in P]
+    side.append([e("NIFTYBEES buy & hold"), num(T[BENCH]["p1"]["sharpe"]), num(T[BENCH]["p1"]["sharpe"]), num(T[BENCH]["p2"]["sharpe"]), num(T[BENCH]["p2"]["sharpe"]),
+                 pct(T[BENCH]["p1"]["cagr"]), pct(T[BENCH]["p1"]["cagr"]), pct(T[BENCH]["p1"]["max_dd"], 0), pct(T[BENCH]["p2"]["max_dd"], 0)])
+    html = ("<h2>Point-in-time universes vs today's lists</h2>"
+            "<p>Instead of today's index members, each strategy picks from the stocks that <i>would have been</i> in the universe at the time: ranked twice a year (last trading day of March and September) "
+            "by free-float market value (126-day average of price x Yahoo float shares) and applied from the next trading day. Nifty 100 = ranks 1-100; E's small/mid universe = ranks 101-400; F = ranks 1-500. "
+            f"The pool also includes {pit['extra']} stocks recovered from real index lists that are no longer in today's indices ({pit['pool']} stocks in total). Rules and parameters are unchanged; one run, no tuning. "
+            "Sharpe is after costs. C, I and J (ETFs) are unaffected.</p>"
+            + small_table(side, ["Strategy", f"Sharpe {P1}: today's list", "point-in-time", f"Sharpe {P2}: today's list", "point-in-time", f"CAGR {P1}: today's list", "point-in-time", f"Max DD {P1} (PIT)", f"Max DD {P2} (PIT)"]))
+    ew = pit["equal_weight"]
+    ewr = [[e(k), pct(v["p1"]["cagr"]), num(v["p1"]["sharpe"]), pct(v["p2"]["cagr"]), num(v["p2"]["sharpe"])] for k, v in ew.items()]
+    html += ("<h3>Equal-weight hold of each point-in-time universe (no costs)</h3>" + small_table(ewr, ["Universe", f"CAGR {P1}", f"Sharpe {P1}", f"CAGR {P2}", f"Sharpe {P2}"])
+             + "<p><small>Today's-list equal-weight Nifty 100 had Sharpe 1.08 / 1.11; the point-in-time version above is much lower. That gap is the survivorship effect on the universe itself.</small></p>")
+    vr = [[r["index"], r["date"], str(r["real"]), str(r["no_data"]), str(r["members"]), str(r["hit"]), f"{r['hit'] / r['real']:.0%}"] for r in pit["validation"]]
+    html += ("<h3>How well the proxy matches real index lists</h3><p>Real lists are Wayback Machine copies of NSE's own constituent files (2017-2024). "
+             "Overlap is the share of the real members that the proxy also picks.</p>"
+             + small_table(vr, ["Index", "Snapshot", "Real members", "No Yahoo data", "Proxy members", "Matched", "Overlap"]))
+    ex = D.get("pit_extras")
+    if ex:
+        er = [[r["index"], r["date"], str(r["real"]), str(r["no_data"]), str(r["hit_in_E_universe"]), f"{r['hit_in_E_universe'] / r['real']:.0%}"] for r in ex["overlap"]]
+        fr = [[k, str(v[0]), str(v[1])] for k, v in ex["forced"].items()]
+        html += ("<h3>E's universe against the real midcap and smallcap lists</h3>" + small_table(er, ["Index", "Snapshot", "Real members", "No Yahoo data", "Found in E's universe (ranks 101-400)", "Share"])
+                 + "<h3>Sells forced by a stock leaving the proxy universe</h3><p><small>The real index has a buffer that the proxy lacks, so the proxy churns more at the boundary. Counts are signal sells of a stock that had just dropped out of the universe.</small></p>"
+                 + small_table(fr, ["Strategy", "Forced sells", "All signal sells"]))
+    html += ("<div class=\"box\"><b>Limits of this test.</b><ul>"
+             "<li><b>Blow-ups are still missing.</b> Stocks that collapsed or were delisted (DHFL, IBULHSGFIN and similar) have no Yahoo price history, so they can never enter a universe. The stale-data exit rule exists but fired zero times. Point-in-time results are therefore still optimistic.</li>"
+             f"<li><b>Old tickers with no data.</b> Some real members are old tickers Yahoo no longer serves (for example INFRATEL, NIITTECH, TATAGLOBAL, CADILAHC, now INDUSTOWER, COFORGE, TATACONSUM, ZYDUSLIFE). Their history sits under the new ticker, so the overlap above is slightly understated.</li>"
+             "<li><b>Today's float shares are used for every past date.</b> Heavily diluted names (IDEA, YESBANK) look bigger in the past than they were. This distorts the membership proxy, not the strategies' own prices, and NIFTYBEES is real data.</li>"
+             "<li><b>Overlap is about 70-80%</b>, not 100%, and snapshots only start in late 2017; 2016-17 membership is unvalidated.</li>"
+             "<li><b>Selection pressure.</b> Several strategies beat NIFTYBEES in 2023+ only (for example D, C, A). Choosing one of them would be selecting on the confirmation period, so the rule does not allow it.</li></ul></div>")
+    verdict = head + (" Sharpe errors over seven years are about 0.3-0.4, but no strategy is within about 0.25 of passing both periods." if not ok else "")
+    return html, verdict
+
+
 def build(path: Path | None = None) -> Path:
     path = path or Path(ROOT) / "output" / "results.pkl"
     D = pickle.load(open(path, "rb"))
     table, results, pnl = D["table"], D["results"], D["pnl"]
+    extras = Path(ROOT) / "output" / "pit_extras.pkl"
+    if extras.exists():
+        D["pit_extras"] = pickle.load(open(extras, "rb"))
     rec = recommendation(table)
     T = table
     B1, B2 = T[BENCH]["p1"], T[BENCH]["p2"]
@@ -238,6 +299,8 @@ def build(path: Path | None = None) -> Path:
                              f"A gap of a few hundredths is far inside the 0.3-0.4 standard error of a Sharpe ratio, so a 'not confirmed' on that margin is a coin flip, not evidence against it.")
         verdict = " ".join(parts)
 
+    pit_html, pit_verdict = pit_section(D, T, e)
+    ask_box = ""                                                # allocation question is moot while no strategy passes point-in-time
     sens_rows = []
     for k in ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"):
         base = next(n for n in MAIN + BATCH2 if n.startswith(k + ":"))
@@ -335,9 +398,10 @@ def build(path: Path | None = None) -> Path:
 <li><b>Seven years is short.</b> A Sharpe measured over seven years has a standard error of roughly 0.3-0.4, so gaps of 0.1-0.2 between strategies are within noise.</li>
 <li>*Sharpe is on daily returns <i>in excess of the cash rate</i> (LIQUIDBEES return), the same rate idle cash earns.</li></ul></div>
 
-<h2>Verdict</h2><div class="box">{verdict}</div>
+<h2>Verdict (point-in-time universes govern)</h2><div class="box">{pit_verdict}</div>
+{pit_html}
+<h2>Current-list verdict (survivorship-biased upper bound)</h2><div class="box">{verdict}</div>
 {risk_box}
-{ask_box}
 
 <h2>Sharpe ratio after costs</h2>
 <div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span><span>⚠ = HIGH RISK</span><span>G is off the scale ({num(T[G]['p1']['sharpe'])} / {num(T[G]['p2']['sharpe'])}), see its table</span></div>
