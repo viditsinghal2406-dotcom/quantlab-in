@@ -65,6 +65,82 @@ class Momentum(_StockStrategy):
         return self._decide(scores, passing, held, mk_ok)
 
 
+def high_risk_momentum(universe, cfg) -> Momentum:
+    """E (HIGH RISK): small/mid-cap momentum. Top 3, no market filter, buffer 10, stop 3 ATR, 0.4% slippage,
+    3-month average traded value above Rs5 crore, simulated on HIGH_RISK_MAX_CAPITAL with no cash floor."""
+    cap = cfg.risk.high_risk_max_capital
+    return Momentum(universe, cfg, name="E: Small/mid-cap momentum (HIGH RISK)", market_filter=False,
+                    min_traded_value=5e7, capital=cap, max_positions=3, position_cap=cap / 3, min_cash=0.0,
+                    slippage_pct=0.004, buffer_rank=10, stop_mult=3.0)
+
+
+def week_end_days(calendar: pd.DatetimeIndex) -> set:
+    s = pd.Series(calendar, index=calendar)
+    iso = calendar.isocalendar()
+    return set(s.groupby([iso.year.to_numpy(dtype=int), iso.week.to_numpy(dtype=int)]).last())
+
+
+class Breakout:
+    """F (HIGH RISK): weekly 52-week-high breakout on 2x volume; trailing stop 2 ATR below the highest close, or 8 weeks."""
+    name = "F: 52-week breakout (HIGH RISK)"
+    trailing, stop_mult, max_hold_days = True, 2.0, 40
+    max_positions, slippage_pct, min_cash = 3, 0.004, 0.0
+
+    def __init__(self, universe, cfg):
+        self.universe, self.cfg = list(universe), cfg
+        self.capital = cfg.risk.high_risk_max_capital
+        self.position_cap = self.capital / self.max_positions
+
+    def signal_days(self, mkt):
+        return week_end_days(mkt.calendar)
+
+    def plan(self, mkt, i, held):
+        syms = [u for u in self.universe if u in mkt.adj_ff.columns and u not in held]
+        if i < 252 or not syms:
+            return Plan()
+        adj = mkt.adj_ff[syms]
+        prior = adj.iloc[i - 251:i]
+        new_high = (adj.iloc[i] > prior.max()) & (prior.notna().sum() >= 240)
+        vavg = mkt.volume[syms].iloc[i - 50:i].mean()
+        loud = (mkt.volume[syms].iloc[i] >= 2 * vavg) & (vavg > 0)
+        ret63 = (adj.iloc[i] / adj.iloc[i - 63] - 1)[new_high & loud].dropna()
+        return Plan(buys=list(ret63.sort_values(ascending=False, kind="stable").index))
+
+
+class ETFRotation:
+    """C: dual-momentum ETF rotation. Hold the ETF with the best 12-month return if it beats LIQUIDBEES, else LIQUIDBEES."""
+    name = "C: ETF rotation"
+    risky = ["NIFTYBEES", "JUNIORBEES", "GOLDBEES"]
+    cash_etf = "LIQUIDBEES"
+    max_positions, stop_mult, trailing, max_hold_days = 1, None, False, None
+    _kinds = {"NIFTYBEES": "etf_equity", "JUNIORBEES": "etf_equity", "GOLDBEES": "etf_exempt", "LIQUIDBEES": "etf_exempt"}
+
+    def __init__(self, cfg, capital=50_000.0, min_cash=None):
+        self.cfg = cfg
+        self.capital = capital
+        self.min_cash = cfg.risk.min_cash_inr if min_cash is None else min_cash
+        self.position_cap = capital - self.min_cash          # a single ETF may use everything except the cash floor
+        self.slippage_pct = cfg.costs.slippage_pct
+
+    def charge_kind(self, symbol):
+        return self._kinds[symbol]
+
+    def signal_days(self, mkt):
+        return month_end_days(mkt.calendar)
+
+    def plan(self, mkt, i, held):
+        n = self.cfg.strategy.lookback_days
+        if i < n:
+            return Plan()
+        ret = (mkt.adj_ff[self.risky + [self.cash_etf]].iloc[i] / mkt.adj_ff[self.risky + [self.cash_etf]].iloc[i - n] - 1)
+        hurdle = ret[self.cash_etf]
+        best = ret[self.risky].dropna()
+        target = best.idxmax() if len(best) and best.max() > hurdle else self.cash_etf
+        if math.isnan(hurdle):
+            return Plan()                                    # no cash-rate data: do nothing rather than guess
+        return Plan(buys=[] if target in held else [target], sells=[h for h in held if h != target])
+
+
 class LowVol(_StockStrategy):
     """B: the calmest stocks (lowest 1-year daily volatility) that are above their 200-DMA. No market filter."""
     name = "B: Low volatility"
