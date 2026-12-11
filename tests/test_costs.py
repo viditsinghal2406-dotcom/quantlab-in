@@ -47,6 +47,16 @@ def test_round_trip_total():
     assert charges("BUY", 50, 200.0, C).total + charges("SELL", 50, 210.0, C).total == pytest.approx(39.11, abs=1e-9)
 
 
+def test_matches_zerodhas_own_calculator_formula_excluding_dp():
+    # Zerodha's brokerage calculator (zerodha.com/static/js/brokerage.js, delivery, NSE) applied by hand to the
+    # same trade, read 2026-12-11: turnover 20,500; STT round(20.5)=21; txn 0.00297%*20,500=0.61 + IPFT 0.02 = 0.63;
+    # SEBI 0.02; GST 0.18*(0.63+0.02)=0.12; stamp round(1.5)=2; total 21+0.63+0.12+0.02+2 = 23.77.
+    # (The calculator's JS still uses the older 0.00297% rate plus a Rs10/crore IPFT; this model uses the charges
+    # page's 0.00307% and ignores IPFT. The two coincide to the paisa on this trade.)
+    ours = charges("BUY", 50, 200.0, C).total + charges("SELL", 50, 210.0, C, dp=False).total
+    assert ours == pytest.approx(23.77, abs=1e-9)
+
+
 def test_dp_charge_does_not_depend_on_quantity():
     assert charges("SELL", 1, 100.0, C).dp == charges("SELL", 500, 100.0, C).dp == 15.34
 

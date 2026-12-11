@@ -37,6 +37,45 @@ def test_control_order_passes():
     dataclasses.replace(buy(), qty=0),
     dataclasses.replace(buy(), qty=-3),
     dataclasses.replace(buy(), qty=2.5),
+    dataclasses.replace(buy(), qty=True),
+    dataclasses.replace(buy(), price=float("nan")),
+    dataclasses.replace(buy(), price=float("inf")),
+    dataclasses.replace(buy(), price=0.0),
+    dataclasses.replace(buy(), price=-1.0),
+])
+def test_blocks_non_cnc_or_malformed_orders(bad):
+    assert reasons(bad, last=100.0)
+
+
+def test_numpy_integer_quantity_is_accepted():
+    import numpy as np
+    assert reasons(dataclasses.replace(buy(), qty=np.int64(10))) == []
+
+
+def test_kill_switch_fails_closed_on_non_finite_value():
+    with pytest.raises(ValueError):
+        update_kill_switch(pf(), float("nan"), L)
+
+
+def test_budget_accounts_for_cash_when_holdings_have_grown():
+    # 3 holdings grown to 12k each, 14k cash, 2 new buys: value-based sizing alone would give ~9.5k each
+    held = {s: Position(120, 100.0) for s in "ABC"}
+    start = pf(cash=14_000, positions=held)
+    budget = position_budget(start.value, est_costs=60.0, limits=L, cash=start.cash, n_buys=2)
+    assert budget == pytest.approx((14_000 - 2_500 - 60) / 2)
+    orders = [buy(s, qty=position_size(p, budget), price=p, stop=p * 0.9) for s, p in [("X", 150.0), ("Y", 90.0)]]
+    accepted, rejected = check_batch(orders, start, {"X": 150.0, "Y": 90.0}, lambda o: 30.0, L)
+    assert rejected == [] and len(accepted) == 2
+    end = start
+    for o in accepted:
+        end = apply(o, end, 30.0)
+    assert end.cash >= L.min_cash_inr
+
+
+@pytest.mark.parametrize("bad", [
+    dataclasses.replace(buy(), product="MIS"),
+    dataclasses.replace(buy(), side="SHORT"),
+    dataclasses.replace(buy(), qty=0),
 ])
 def test_blocks_non_cnc_or_malformed(bad):
     assert reasons(bad)

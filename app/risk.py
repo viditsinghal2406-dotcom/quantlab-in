@@ -5,6 +5,7 @@ Every order must pass `check_order` (or `check_batch` for a rebalance) before it
 """
 import dataclasses
 import math
+import numbers
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -46,8 +47,10 @@ def check_order(order: Order, pf: Portfolio, last_close: float, est_cost: float,
         bad.append("only CNC delivery orders are allowed")
     if order.side not in ("BUY", "SELL"):
         bad.append("side must be BUY or SELL")
-    if not isinstance(order.qty, int) or order.qty <= 0:
+    if isinstance(order.qty, bool) or not isinstance(order.qty, numbers.Integral) or order.qty <= 0:
         bad.append("qty must be a positive whole number")
+    if not (isinstance(order.price, numbers.Real) and math.isfinite(order.price) and order.price > 0):
+        bad.append("price must be a finite number above zero")
     if bad:
         return bad
 
@@ -116,10 +119,15 @@ def check_batch(orders: list[Order], pf: Portfolio, last_closes: dict[str, float
     return accepted, rejected
 
 
-def position_budget(portfolio_value: float, est_costs: float, limits) -> float:
-    """Per-position budget that leaves the cash floor free, capped at the per-position limit."""
-    free = (portfolio_value - limits.min_cash_inr - est_costs) / limits.max_positions
-    return min(limits.max_position_inr, free)
+def position_budget(portfolio_value: float, est_costs: float, limits,
+                    cash: float | None = None, n_buys: int | None = None) -> float:
+    """Per-position budget: the per-position cap, an equal share of value net of the cash floor and costs,
+    and (when given) an equal share of the cash actually available for the `n_buys` new buys."""
+    options = [limits.max_position_inr,
+               (portfolio_value - limits.min_cash_inr - est_costs) / limits.max_positions]
+    if cash is not None and n_buys:
+        options.append((cash - limits.min_cash_inr - est_costs) / n_buys)
+    return min(options)
 
 
 def position_size(price: float, budget: float) -> int:
@@ -129,6 +137,8 @@ def position_size(price: float, budget: float) -> int:
 
 def update_kill_switch(pf: Portfolio, value: float, limits) -> Portfolio:
     """Raise the peak, and switch the kill switch on at drawdown >= limit. Never switches it off."""
+    if not math.isfinite(value):
+        raise ValueError("portfolio value is not finite (missing mark?); refusing to evaluate the kill switch")
     peak = max(pf.peak_value, value)
     killed = pf.killed or value <= peak * (1 - limits.kill_switch_drawdown) + 1e-9
     return dataclasses.replace(pf, peak_value=peak, killed=killed)
