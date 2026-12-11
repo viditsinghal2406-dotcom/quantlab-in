@@ -249,7 +249,7 @@ def build(path: Path | None = None) -> Path:
     for n in ["A: Momentum", "A without hold buffer", "A without stops", "A without buffer or stops", "A (fixed Rs10k cap)"]:
         abl.append([e(n)] + [x for per in ("p1", "p2") for x in (pct(T[n][per]["cagr"]), pct(T[n][per]["max_dd"]), num(T[n][per]["sharpe"]),
                                                               f"{T[n][per]['trades_per_year']:.0f}", pct(T[n][per]["exposure"], 0))])
-    fixed_e = ["E: Small/mid-cap momentum (HIGH RISK)", "E (fixed cap)"]
+    fixed_e = ["E: Small/mid-cap momentum (HIGH RISK)", "E (fixed cap)", "K: Big-jump drift (earnings proxy)", "K (fixed cap)"]
     abl_e = [[e(n)] + [x for per in ("p1", "p2") for x in (pct(T[n][per]["cagr"]), pct(T[n][per]["max_dd"]), num(T[n][per]["sharpe"]),
                                                           f"{T[n][per]['trades_per_year']:.0f}", pct(T[n][per]["exposure"], 0))] for n in fixed_e]
 
@@ -289,13 +289,17 @@ def build(path: Path | None = None) -> Path:
 
     G = "G: Swing pullback"
     tg = T[G]["trips"]
+    bench_eq = results[BENCH].equity
     cp = {n: clear_pass(T, n) for n in BATCH2}
     passed = [n for n in BATCH2 if cp[n]["passed"]]
     cp_rows = [[e(n), num(T[n]["p1"]["sharpe"]), f"{cp[n]['gap1']:+.2f}", num(T[n]["p2"]["sharpe"]),
                 "<b>CLEAR PASS</b>" if cp[n]["passed"] else ("beats by less than the margin" if cp[n]["gap1"] > 0 and cp[n]["confirmed"] else
                                                           "not distinguishable from NIFTYBEES" if cp[n]["gap1"] > -CLEAR_MARGIN else "worse than NIFTYBEES")] for n in BATCH2]
     batch2_verdict = ((f"<b>Clear pass:</b> {', '.join(e(n.split(':')[0]) for n in passed)}. "
-                       "Any of these that is an ETF strategy needs the single-ETF exception to section 2, so the decision above would need to be taken again.") if passed
+                       + " ".join(x for x in (
+                           "ETF strategies (I, J) need the single-ETF exception to section 2." if any(n[0] in "IJ" for n in passed) else "",
+                           "K is a single-stock strategy, so on its own it fits section 2 (5 positions of at most ₹10,000), but together with E it could hold up to 8 positions against the maximum of 5." if any(n[0] in "HK" for n in passed) else "",
+                           "The decision above would therefore need to be taken again.")) ) if passed
                       else "<b>No strategy in this batch cleared the bar.</b> The pick and the open decision above are unchanged.")
     k_trips = T["K: Big-jump drift (earnings proxy)"]["trips"]
     batch2_panels = "".join(line_panel(n, "#257de0", results[n].equity, bench_eq) for n in BATCH2)

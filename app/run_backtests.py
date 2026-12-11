@@ -111,6 +111,7 @@ def run_all(cfg, mkt: Market, end: str):
     # sensitivity: literal fixed-rupee position limits (idle cash builds up as equity grows)
     out["A (fixed Rs10k cap)"] = go(Momentum(n100, cfg), scale_limits=False)
     out["E (fixed cap)"] = go(high_risk_momentum(mid_small, cfg), scale_limits=False)
+    out["K (fixed cap)"] = go(GapDrift(n100, cfg), scale_limits=False)
     # sensitivity: idle cash earns a flat 6.5% p.a. instead of the LIQUIDBEES series
     m65 = flat_cash(mkt, FLAT_CASH)
     out["Benchmark (cash 6.5% flat)"] = go(BuyHold("NIFTYBEES", cfg, START), m65)
