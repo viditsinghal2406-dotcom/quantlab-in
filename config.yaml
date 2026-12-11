@@ -22,7 +22,18 @@ risk:
 
 costs:
   slippage_pct: 0.001  # per side; E and F use 0.004
-  # Zerodha charges are added in Phase 2 with the date checked.
+  # Zerodha equity DELIVERY (CNC) on NSE. Read by me from https://zerodha.com/charges on 2026-12-11
+  # (page itself carries no "updated" date). Notes: SEBI fee may move to Rs15/crore (page footnote);
+  # NSE IPFT (Rs0.01/crore) is ignored as immaterial; Zerodha's calculator JS still uses an older
+  # NSE rate (0.00297%), the charges page says 0.00307%, the page is used.
+  checked_on: "2026-12-11"
+  brokerage_pct: 0.0           # zero for delivery
+  stt_pct: 0.001               # 0.1% on buy and sell
+  exchange_pct: 0.0000307      # NSE 0.00307%
+  sebi_pct: 0.000001           # Rs10 per crore
+  stamp_buy_pct: 0.00015       # 0.015% on buy side only
+  gst_pct: 0.18                # on brokerage + SEBI + exchange charges
+  dp_per_scrip: 15.34          # on SELL, per scrip per day (Rs13 + Rs2.34 GST), any quantity
 
 data:
   cache_dir: data_cache

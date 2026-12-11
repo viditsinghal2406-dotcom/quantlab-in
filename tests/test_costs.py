@@ -1,0 +1,69 @@
+import pytest
+
+from app.config import load_config
+from app.costs import charges, fill_price
+
+C = load_config().costs
+
+# Hand calculation, rates as read from zerodha.com/charges on 2026-12-11 (delivery, NSE):
+#   brokerage 0 | STT 0.1% each side, rounded to whole rupee (half up) | NSE txn 0.00307%
+#   SEBI Rs10/crore | stamp 0.015% on BUY only, whole rupee | GST 18% on (brokerage+txn+SEBI)
+#   DP Rs15.34 per scrip on SELL (Rs13 + Rs2.34 GST). Rounding follows Zerodha's own calculator
+#   (zerodha.com/static/js/brokerage.js: STT and stamp via Math.round, other lines 2 dp).
+#
+# BUY 50 @ 200 = 10,000:
+#   STT 10.00 -> 10 | txn 0.307 -> 0.31 | SEBI 0.01 | stamp 1.50 -> 2 | GST 0.18*(0.31+0.01)=0.0576 -> 0.06
+#   total = 10 + 0.31 + 0.01 + 2 + 0.06 = 12.38
+# SELL 50 @ 210 = 10,500:
+#   STT 10.50 -> 11 | txn 0.32235 -> 0.32 | SEBI 0.0105 -> 0.01 | stamp 0 | GST 0.18*(0.32+0.01)=0.0594 -> 0.06
+#   DP 15.34 -> total = 11 + 0.32 + 0.01 + 0.06 + 15.34 = 26.73
+# round trip = 39.11
+
+
+def test_buy_matches_hand_calculation():
+    c = charges("BUY", 50, 200.0, C)
+    assert c.brokerage == 0
+    assert c.stt == 10
+    assert c.exchange == 0.31
+    assert c.sebi == 0.01
+    assert c.stamp == 2
+    assert c.gst == 0.06
+    assert c.dp == 0
+    assert c.total == pytest.approx(12.38, abs=1e-9)
+
+
+def test_sell_matches_hand_calculation():
+    c = charges("SELL", 50, 210.0, C)
+    assert c.stt == 11
+    assert c.exchange == 0.32
+    assert c.sebi == 0.01
+    assert c.stamp == 0
+    assert c.gst == 0.06
+    assert c.dp == 15.34
+    assert c.total == pytest.approx(26.73, abs=1e-9)
+
+
+def test_round_trip_total():
+    assert charges("BUY", 50, 200.0, C).total + charges("SELL", 50, 210.0, C).total == pytest.approx(39.11, abs=1e-9)
+
+
+def test_dp_charge_does_not_depend_on_quantity():
+    assert charges("SELL", 1, 100.0, C).dp == charges("SELL", 500, 100.0, C).dp == 15.34
+
+
+def test_dp_can_be_waived_for_second_sale_of_same_scrip_same_day():
+    assert charges("SELL", 10, 100.0, C, dp=False).dp == 0
+
+
+def test_slippage_hurts_both_sides():
+    assert fill_price(200.0, "BUY", 0.001) == pytest.approx(200.2)
+    assert fill_price(200.0, "SELL", 0.001) == pytest.approx(199.8)
+
+
+def test_rejects_bad_side():
+    with pytest.raises(ValueError):
+        charges("HOLD", 1, 100.0, C)
+
+
+def test_config_records_when_rates_were_checked():
+    assert C.checked_on == "2026-12-11"

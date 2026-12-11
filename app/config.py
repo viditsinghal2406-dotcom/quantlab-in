@@ -34,6 +34,14 @@ class RiskCfg:
 @dataclass(frozen=True)
 class CostsCfg:
     slippage_pct: float
+    checked_on: str
+    brokerage_pct: float
+    stt_pct: float
+    exchange_pct: float
+    sebi_pct: float
+    stamp_buy_pct: float
+    gst_pct: float
+    dp_per_scrip: float
 
 
 @dataclass(frozen=True)
