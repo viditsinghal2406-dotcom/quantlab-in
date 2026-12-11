@@ -202,7 +202,7 @@ def build(path: Path | None = None) -> Path:
                    f"({num(rec['b1'])}). Nothing further should be built until you decide what to do.")
     else:
         w = rec["winner"]
-        parts = [f"By the rule in the brief (rank A-F by after-cost Sharpe on {P1}, must beat NIFTYBEES's {num(rec['b1'])}), "
+        parts = [f"By the rule in the brief (rank A-G by after-cost Sharpe on {P1}, must beat NIFTYBEES's {num(rec['b1'])}), "
                  f"the winner is <b>{e(w)}</b> with Sharpe {num(T[w]['p1']['sharpe'])}. "
                  f"Strategies that beat the benchmark in {P1}: " + ", ".join(f"{e(n.split(':')[0])} ({num(T[n]['p1']['sharpe'])})" for n in rec["beat"]) + "."]
         parts.append(f"Confirmation on {P2} (unchanged rules, benchmark {num(rec['b2'])}): {e(w.split(':')[0])} = {num(T[w]['p2']['sharpe'])} "
@@ -276,6 +276,7 @@ def build(path: Path | None = None) -> Path:
                'A and B alone fail the selection screen.</li></ul>'
                'E and F are HIGH RISK in every case. Numbers for each option are in the table below the charts.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] else ""
 
+    tg = T["G: Swing pullback"]["trips"]
     bench_eq = results[BENCH].equity
     panels = "".join(line_panel(n, SLOT[n[0]], results[n].equity, bench_eq) for n in MAIN)
     full = [T["C: ETF rotation (full history, 2010+)"]["full"], T["Benchmark: NIFTYBEES (full history, 2010+)"]["full"]]
@@ -310,6 +311,12 @@ def build(path: Path | None = None) -> Path:
 {blend_html}
 
 <h2>Year by year (calendar-year return)</h2>{year_table(results)}
+
+<h2>G: swing pullback (added after A-F were seen)</h2>
+<p>Rules were written down and committed before the first run (<code>docs/plans/strategy-g-swing.md</code>): Nifty 100, buy a stock above its 200-day average when its 2-day RSI falls below 10, sell when it closes back above its 5-day average, on a 2×ATR stop, or after 10 days. It was run once and is shown as it came out; nothing was tuned. It is judged by the same screen as A-F.</p>
+{small_table([[per_lab, str(tg[per]['n']), pct(tg[per]['win_rate'], 0), pct(tg[per]['avg_gross'], 2), pct(tg[per]['avg_net'], 2), pct(tg[per]['avg_gross'] - tg[per]['avg_net'], 2)] for per, per_lab in (('p1', P1), ('p2', P2))],
+             ['Period', 'Round trips', 'Win rate', 'Average gross return per trip', 'Average net return per trip (after charges)', 'Charges per trip'])}
+<p><small>The average trade earns a fraction of a percent before charges, less than what a round trip costs (Zerodha's fixed ₹15.34 DP charge on each sale alone is 0.15% of a ₹10,000 position, and it is larger when the account shrinks). The strategy then loses money mainly through costs. In {P2} it starts from an already depleted account, which makes the fixed charges weigh even more.</small></p>
 
 <h2>What each piece of A adds (shown, not adopted)</h2>
 {small_table(abl, ['Variant', f'{P1} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested', f'{P2} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested'])}
