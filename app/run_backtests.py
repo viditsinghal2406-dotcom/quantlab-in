@@ -83,26 +83,47 @@ def run_all(cfg, mkt: Market, end: str):
     return out
 
 
+FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year of lookback first
+
+
+def run_etf_full_history(cfg, end: str):
+    """C and the benchmark on each ETF's full available history (2010 onward), with its own cash-rate series."""
+    src = CachedSource(YFinanceSource(), cfg.data.cache_dir)
+    frames = {s: src.get_daily(s, "2003-01-01", end) for s in ["^NSEI", *ETFS]}
+    cal = frames["^NSEI"].index
+    lb = clean(frames["LIQUIDBEES"], cal, drop_zero_volume=False)["adj_close"].pct_change().reindex(cal).fillna(0.0)
+    m = Market.from_frames(frames, "^NSEI", cash_rate=lb, keep_zero_volume=set(ETFS))
+    return m, {"C: ETF rotation (full history, 2010+)": run(ETFRotation(cfg), m, FULL_START, end, cfg),
+               "Benchmark: NIFTYBEES (full history, 2010+)": run(BuyHold("NIFTYBEES", cfg, FULL_START), m, FULL_START, end, cfg)}
+
+
 def main(end: str):
     cfg = load_config()
     mkt, missing = load_market(cfg, end)
     results = run_all(cfg, mkt, end)
+    mfull, full_results = run_etf_full_history(cfg, end)
+    results.update(full_results)
     table = {}
     for name, r in results.items():
-        cash = mkt.cash_rate if "6.5%" not in name else flat_cash(mkt, 0.065).cash_rate
-        table[name] = {"full": summarize(r, cash), "p1": summarize(r, cash, START, SPLIT),
-                       "p2": summarize(r, cash, "2023-01-01", None),
+        is_full = "full history" in name
+        cash = mfull.cash_rate if is_full else (mkt.cash_rate if "6.5%" not in name else flat_cash(mkt, 0.065).cash_rate)
+        table[name] = {"full": summarize(r, cash),
+                       "p1": None if is_full else summarize(r, cash, START, SPLIT),
+                       "p2": None if is_full else summarize(r, cash, "2023-01-01", None),
                        "kill_switch": kill_switch_date(r.equity), "exposure": r.exposure,
                        "rejections": r.rejections, "n_trades": len(r.trades)}
     out = Path(ROOT) / "output"
     out.mkdir(exist_ok=True)
     with open(out / "results.pkl", "wb") as f:
         pickle.dump({"results": results, "table": table, "missing": missing, "end": end,
-                     "cash_rate": mkt.cash_rate}, f)
-    for per in ("p1", "p2"):
-        print(f"\n== {'2016-2022' if per == 'p1' else '2023-latest'} ==")
+                     "cash_rate": mkt.cash_rate, "cash_rate_full": mfull.cash_rate,
+                     "split_events": mkt.split_events}, f)
+    for per in ("p1", "p2", "full"):
+        print(f"\n== {dict(p1='2016-2022', p2='2023-latest', full='whole run')[per]} ==")
         for name, t in table.items():
             s = t[per]
+            if s is None or (per == "full" and "full history" not in name):
+                continue
             print(f"{name[:42]:42s} CAGR {s['cagr']*100:6.1f}%  DD {s['max_dd']*100:6.1f}%  Sharpe {s['sharpe']:5.2f}  "
                   f"worstM {s['worst_month']*100:6.1f}%  tr/yr {s['trades_per_year']:5.1f}  costs {s['total_costs']:8.0f}")
 
