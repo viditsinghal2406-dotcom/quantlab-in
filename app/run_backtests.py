@@ -15,12 +15,13 @@ from app.data.base import DataError
 from app.data.cache import CachedSource
 from app.data.cash import extend_cash_gap
 from app.data.constituents import get_constituents
-from app.data.fetch import ETFS, universe_symbols
+from app.data.fetch import CORE_ETFS, ETFS, universe_symbols
 from app.data.validate import clean_basic
 from app.data.yf import YFinanceSource
 from app.market import Market
 from app.metrics import blend_equity, cagr, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
-from app.strategies import BuyHold, Breakout, ETFRotation, LowVol, Momentum, Swing, high_risk_momentum
+from app.strategies import (BuyHold, Breakout, ETFRotation, GapDrift, LowVol, MomLowVol, Momentum, SectorRotation, Swing,
+                            TrendETF, high_risk_momentum)
 
 START, SPLIT = "2016-01-01", "2022-12-31"
 FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year of lookback first
@@ -98,6 +99,11 @@ def run_all(cfg, mkt: Market, end: str):
     out["E: Small/mid-cap momentum (HIGH RISK)"] = go(high_risk_momentum(mid_small, cfg))
     out["F: 52-week breakout (HIGH RISK)"] = go(Breakout(n500, cfg))
     out["G: Swing pullback"] = go(Swing(n100, cfg))          # added after A-F were seen; rules fixed beforehand
+    # batch 2 (rules in docs/plans/strategies-h-k.md, fixed before any run)
+    out["H: Momentum + low-vol mix"] = go(MomLowVol(n100, cfg))
+    out["I: Sector ETF rotation"] = go(SectorRotation(cfg))
+    out["J: NIFTYBEES trend filter"] = go(TrendETF(cfg))
+    out["K: Big-jump drift (earnings proxy)"] = go(GapDrift(n100, cfg))
     # ablations of A (shown, not adopted)
     out["A without hold buffer"] = go(Momentum(n100, cfg, hold_buffer=False))
     out["A without stops"] = go(Momentum(n100, cfg, stops=False))
@@ -115,6 +121,10 @@ def run_all(cfg, mkt: Market, end: str):
     out["E (cash 6.5% flat)"] = go(high_risk_momentum(mid_small, cfg), m65)
     out["F (cash 6.5% flat)"] = go(Breakout(n500, cfg), m65)
     out["G (cash 6.5% flat)"] = go(Swing(n100, cfg), m65)
+    out["H (cash 6.5% flat)"] = go(MomLowVol(n100, cfg), m65)
+    out["I (cash 6.5% flat)"] = go(SectorRotation(cfg), m65)
+    out["J (cash 6.5% flat)"] = go(TrendETF(cfg), m65)
+    out["K (cash 6.5% flat)"] = go(GapDrift(n100, cfg), m65)
     # sensitivity: ETF fills at Yahoo's raw next-day open (thin ETFs print unreliable opens)
     raw = copy.copy(mkt)
     raw.open = mkt.raw_open
@@ -127,7 +137,7 @@ def run_all(cfg, mkt: Market, end: str):
 def run_etf_full_history(cfg, end: str):
     """C and the benchmark on each ETF's full available history (2010 onward)."""
     src = CachedSource(YFinanceSource(), cfg.data.cache_dir)
-    frames = {s: src.get_daily(s, "2003-01-01", end) for s in ["^NSEI", *ETFS]}
+    frames = {s: src.get_daily(s, "2003-01-01", end) for s in ["^NSEI", *CORE_ETFS]}
     m, info = _market(frames, frames["^NSEI"].index)
     m.cash_gap = info
     return m, {"C: ETF rotation (full history, 2010+)": run(ETFRotation(cfg), m, FULL_START, end, cfg),

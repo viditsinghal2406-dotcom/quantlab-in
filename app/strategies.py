@@ -4,7 +4,7 @@ import math
 import pandas as pd
 
 from app.backtest import Plan
-from app.strategy import decide, market_ok, momentum_scores, rank, rsi
+from app.strategy import decide, market_ok, mom_lowvol_scores, momentum_scores, rank, rsi
 
 
 def month_end_days(calendar: pd.DatetimeIndex) -> set:
@@ -61,6 +61,22 @@ class Momentum(_StockStrategy):
         if self.min_traded_value:
             tv = (mkt.close[syms] * mkt.volume[syms]).iloc[i - 62:i + 1].mean()    # 3-month average daily value
             passing &= tv > self.min_traded_value
+        mk_ok = market_ok(mkt.adj_ff["^NSEI"].iloc[:i + 1], mkt.calendar[i], s.ma_days) if self.market_filter else True
+        return self._decide(scores, passing, held, mk_ok)
+
+
+class MomLowVol(Momentum):
+    """H: like A, but the score is the average percentile rank of 12-1 return and (low) volatility."""
+
+    def __init__(self, universe, cfg, **kw):
+        super().__init__(universe, cfg, name="H: Momentum + low-vol mix", **kw)
+
+    def plan(self, mkt, i, held):
+        s = self.cfg.strategy
+        syms = [u for u in self.universe if u in mkt.adj_ff.columns]
+        adj = mkt.adj_ff[syms]
+        scores = mom_lowvol_scores(adj, i, s.lookback_days, s.skip_days)
+        passing = _above_dma(adj, i, s.ma_days)
         mk_ok = market_ok(mkt.adj_ff["^NSEI"].iloc[:i + 1], mkt.calendar[i], s.ma_days) if self.market_filter else True
         return self._decide(scores, passing, held, mk_ok)
 
@@ -177,6 +193,64 @@ class ETFRotation:
         if math.isnan(hurdle):
             return Plan()                                    # no cash-rate data: do nothing rather than guess
         return Plan(buys=[] if target in held else [target], sells=[h for h in held if h != target])
+
+
+class SectorRotation(ETFRotation):
+    """I: like C with BANKBEES, PSUBNKBEES and CPSEETF added to the candidates (an ETF with no data is simply skipped)."""
+    name = "I: Sector ETF rotation"
+    risky = ["NIFTYBEES", "JUNIORBEES", "GOLDBEES", "BANKBEES", "PSUBNKBEES", "CPSEETF"]
+    _kinds = {**ETFRotation._kinds, "BANKBEES": "etf_equity", "PSUBNKBEES": "etf_equity", "CPSEETF": "etf_equity"}
+
+
+class TrendETF(ETFRotation):
+    """J: month-end, hold NIFTYBEES if it is above its own 200-day average, otherwise LIQUIDBEES."""
+    name = "J: NIFTYBEES trend filter"
+
+    def plan(self, mkt, i, held):
+        n = self.cfg.strategy.ma_days
+        if i < n:
+            return Plan()
+        w = mkt.adj_ff["NIFTYBEES"].iloc[i - n + 1:i + 1]
+        if w.isna().any() or math.isnan(mkt.adj_ff[self.cash_etf].iloc[i]):
+            return Plan()
+        target = "NIFTYBEES" if w.iloc[-1] > w.mean() else self.cash_etf
+        return Plan(buys=[] if target in held else [target], sells=[h for h in held if h != target])
+
+
+class GapDrift:
+    """K: price/volume PROXY for earnings surprises (rules in docs/plans/strategies-h-k.md).
+    A +5% day on 3x volume in a stock above its 200-day average, on real bars today and yesterday; buy next open;
+    fixed 2.5 x ATR stop or 40 trading days."""
+    name = "K: Big-jump drift (earnings proxy)"
+    trailing, stop_mult, max_hold_days = False, 2.5, 40
+    max_positions, ma_days, jump, vol_mult, vol_window, min_real = 5, 200, 0.05, 3.0, 50, 40
+
+    def __init__(self, universe, cfg, capital=50_000.0):
+        self.universe, self.cfg, self.capital = list(universe), cfg, capital
+        self.position_cap, self.min_cash = cfg.risk.max_position_inr, cfg.risk.min_cash_inr
+        self.slippage_pct = cfg.costs.slippage_pct
+        self._cache = None
+
+    def signal_days(self, mkt):
+        return set(mkt.calendar)
+
+    def _indicators(self, mkt):
+        if self._cache is None or self._cache[0] is not mkt.adj:
+            syms = [u for u in self.universe if u in mkt.adj.columns]
+            adj, vol = mkt.adj[syms], mkt.volume[syms]
+            ret = adj / adj.shift(1) - 1                          # NaN unless both days are real bars
+            vavg = vol.shift(1).rolling(self.vol_window, min_periods=self.min_real).mean()
+            self._cache = (mkt.adj, syms, ret, vol / vavg.where(vavg > 0))
+        return self._cache[1:]
+
+    def plan(self, mkt, i, held):
+        if i < self.ma_days:
+            return Plan()
+        syms, ret, ratio = self._indicators(mkt)
+        above = _above_dma(mkt.adj_ff[syms], i, self.ma_days)
+        held_mask = pd.Series([s in held for s in syms], index=syms)
+        fire = (ret.iloc[i] >= self.jump) & (ratio.iloc[i] >= self.vol_mult) & above & ~held_mask
+        return Plan(buys=list(ratio.iloc[i][fire].sort_values(ascending=False, kind="stable").index))
 
 
 class BuyHold:

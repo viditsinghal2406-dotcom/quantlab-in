@@ -114,3 +114,17 @@ def rsi(adj: pd.DataFrame, n: int = 2) -> pd.DataFrame:
     loss = (-d).clip(lower=0).where(d.notna())
     ag, al = gain.ewm(alpha=1 / n, adjust=False).mean(), loss.ewm(alpha=1 / n, adjust=False).mean()
     return 100 - 100 / (1 + ag / al)
+
+
+def mom_lowvol_scores(adj: pd.DataFrame, pos: int, lookback: int = 252, skip: int = 21) -> pd.Series:
+    """H: average of two percentile ranks over the same 12-1 window as A: return (higher better) and volatility of
+    daily returns (lower better), ties averaged. NaN where the window has gaps. Ranked before any 200-day filter."""
+    start, end = pos - lookback, pos - skip
+    if start < 0:
+        return pd.Series(math.nan, index=adj.columns)
+    w = adj.iloc[start:end + 1]
+    vol = w.pct_change().iloc[1:].std(ddof=1)
+    mom = w.iloc[-1] / w.iloc[0] - 1
+    ok = ~w.isna().any() & (vol > 0)
+    mom, vol = mom.where(ok), vol.where(ok)
+    return (mom.rank(pct=True) + (-vol).rank(pct=True)) / 2

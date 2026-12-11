@@ -33,6 +33,16 @@ def rupees(x):
     return f"₹{x:,.0f}"
 
 
+BATCH2 = ["H: Momentum + low-vol mix", "I: Sector ETF rotation", "J: NIFTYBEES trend filter", "K: Big-jump drift (earnings proxy)"]
+CLEAR_MARGIN = 0.30      # pre-registered: beat NIFTYBEES by this much in 2016-2022 (about one standard error), and be above it in 2023-latest
+
+
+def clear_pass(table, name, margin=CLEAR_MARGIN):
+    b1, b2 = table[BENCH]["p1"]["sharpe"], table[BENCH]["p2"]["sharpe"]
+    g1, s2 = table[name]["p1"]["sharpe"] - b1, table[name]["p2"]["sharpe"]
+    return {"gap1": g1, "confirmed": s2 > b2, "passed": g1 >= margin and s2 > b2}
+
+
 def recommendation(table):
     """Section 3b rule: rank A-F by 2016-2022 Sharpe after costs; must beat the benchmark's; confirm on 2023-latest."""
     b1, b2 = table[BENCH]["p1"]["sharpe"], table[BENCH]["p2"]["sharpe"]
@@ -90,8 +100,8 @@ def line_panel(name, color, strat, bench, w=360, h=210):
             f'<line class="cross" y1="{mt}" y2="{h - mb}" x1="0" x2="0" visibility="hidden"/></svg></figure>')
 
 
-def sharpe_bars(table, w=720, h=260):
-    shown = [n for n in MAIN if not n.startswith("G")]
+def sharpe_bars(table, w=720, h=260, shown=None):
+    shown = shown if shown is not None else [n for n in MAIN if not n.startswith("G")]
     names = [BENCH] + shown
     short = ["NIFTYBEES"] + [n.split(":")[0] + (" ⚠" if "HIGH" in n else "") for n in shown]
     vals = [(table[n]["p1"]["sharpe"], table[n]["p2"]["sharpe"]) for n in names]
@@ -119,10 +129,10 @@ def sharpe_bars(table, w=720, h=260):
 
 
 # ---------------------------------------------------------------- tables
-def metric_table(table, key):
+def metric_table(table, key, names=None):
     rows = ["<tr><th>Strategy</th><th>CAGR</th><th>Max drawdown</th><th>Sharpe*</th><th>Worst month</th><th>Trades / yr</th>"
             "<th>Total costs</th><th>Cost drag / yr</th><th>Turnover / yr (buys + sells)</th><th>Invested</th></tr>"]
-    for n in [BENCH] + MAIN:
+    for n in [BENCH] + (MAIN if names is None else names):
         s = table[n][key]
         cls = ' class="bench"' if n == BENCH else ""
         rows.append(f"<tr{cls}><td>{e(n)}</td><td>{pct(s['cagr'])}</td><td>{pct(s['max_dd'])}</td><td>{num(s['sharpe'])}</td>"
@@ -229,8 +239,8 @@ def build(path: Path | None = None) -> Path:
         verdict = " ".join(parts)
 
     sens_rows = []
-    for k in ("A", "B", "C", "D", "E", "F", "G"):
-        base = next(n for n in MAIN if n.startswith(k + ":"))
+    for k in ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"):
+        base = next(n for n in MAIN + BATCH2 if n.startswith(k + ":"))
         s65 = T[f"{k} (cash 6.5% flat)"]
         sens_rows.append([e(base), num(T[base]["p1"]["sharpe"]), num(s65["p1"]["sharpe"]), num(T[base]["p2"]["sharpe"]), num(s65["p2"]["sharpe"])])
     sens_rows.append(["NIFTYBEES", num(B1["sharpe"]), num(T["Benchmark (cash 6.5% flat)"]["p1"]["sharpe"]), num(B2["sharpe"]), num(T["Benchmark (cash 6.5% flat)"]["p2"]["sharpe"])])
@@ -246,7 +256,7 @@ def build(path: Path | None = None) -> Path:
     conc = [concentration(pnl, n) for n in ["A: Momentum", "D / A sleeve alone (3 positions, 25k)", "E: Small/mid-cap momentum (HIGH RISK)",
                                              "F: 52-week breakout (HIGH RISK)"]]
     ks = [[e(n), str(T[n]["kill_switch"].date()) if T[n]["kill_switch"] is not None else "never",
-           "; ".join(f"{k}: {v}" for k, v in T[n]["rejections"].items()) or "none"] for n in [BENCH] + MAIN]
+           "; ".join(f"{k}: {v}" for k, v in T[n]["rejections"].items()) or "none"] for n in [BENCH] + MAIN + BATCH2]
 
     E, DA = "E: Small/mid-cap momentum (HIGH RISK)", "D / A sleeve alone (3 positions, 25k)"
     ce, cd = concentration(pnl, E), concentration(pnl, DA)
@@ -279,6 +289,16 @@ def build(path: Path | None = None) -> Path:
 
     G = "G: Swing pullback"
     tg = T[G]["trips"]
+    cp = {n: clear_pass(T, n) for n in BATCH2}
+    passed = [n for n in BATCH2 if cp[n]["passed"]]
+    cp_rows = [[e(n), num(T[n]["p1"]["sharpe"]), f"{cp[n]['gap1']:+.2f}", num(T[n]["p2"]["sharpe"]),
+                "<b>CLEAR PASS</b>" if cp[n]["passed"] else ("beats by less than the margin" if cp[n]["gap1"] > 0 and cp[n]["confirmed"] else
+                                                          "not distinguishable from NIFTYBEES" if cp[n]["gap1"] > -CLEAR_MARGIN else "worse than NIFTYBEES")] for n in BATCH2]
+    batch2_verdict = ((f"<b>Clear pass:</b> {', '.join(e(n.split(':')[0]) for n in passed)}. "
+                       "Any of these that is an ETF strategy needs the single-ETF exception to section 2, so the decision above would need to be taken again.") if passed
+                      else "<b>No strategy in this batch cleared the bar.</b> The pick and the open decision above are unchanged.")
+    k_trips = T["K: Big-jump drift (earnings proxy)"]["trips"]
+    batch2_panels = "".join(line_panel(n, "#257de0", results[n].equity, bench_eq) for n in BATCH2)
     bench_eq = results[BENCH].equity
     panels = "".join(line_panel(n, SLOT[n[0]], results[n].equity, bench_eq) for n in MAIN)
     full = [T["C: ETF rotation (full history, 2010+)"]["full"], T["Benchmark: NIFTYBEES (full history, 2010+)"]["full"]]
@@ -313,6 +333,24 @@ def build(path: Path | None = None) -> Path:
 {blend_html}
 
 <h2>Year by year (calendar-year return)</h2>{year_table(results)}
+
+<h2>Batch 2: four more strategies (H-K), added after A-G were seen</h2>
+<p>Rules were written down and committed before any run (<code>docs/plans/strategies-h-k.md</code>), each was run once, and nothing was tuned. Eleven strategies have now been tried, so one lucky winner is likely. The bar for a <b>clear pass</b> was therefore set in advance at beating NIFTYBEES's Sharpe by at least {CLEAR_MARGIN:.2f} (about one standard error) in {P1} and being above it in {P2}.</p>
+{small_table(cp_rows, ['Strategy', f'Sharpe {P1}', f'Gap to NIFTYBEES ({num(T[BENCH]["p1"]["sharpe"])})', f'Sharpe {P2}', 'Result'])}
+<div class="box">{batch2_verdict}</div>
+<div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span></div>
+{sharpe_bars(T, shown=BATCH2)}
+<h3>{P1}</h3>{metric_table(T, 'p1', BATCH2)}
+<h3>{P2}</h3>{metric_table(T, 'p2', BATCH2)}
+<div class="panels">{batch2_panels}</div>
+<ul>
+<li><b>H (momentum + low-vol mix):</b> the same machinery as A with a blended score.</li>
+<li><b>I (sector ETF rotation):</b> a thin test. Only BANKBEES, PSUBNKBEES and CPSEETF have usable history before 2016 (INFRABEES trades about 1,000 shares a day; ITBEES, PHARMABEES and others only start in 2020 or later). PSU banks and CPSEs led in 2023-24 and the list was written knowing that, so the {P2} confirmation is weaker evidence than it is for A-F. Needs the single-ETF exception.</li>
+<li><b>J (NIFTYBEES with a 200-day trend filter):</b> holds LIQUIDBEES part of the time, whose roughly 3.6% a year understates a true cash rate, so its CAGR is understated; Sharpe is roughly unaffected (see the 6.5% rows in the sensitivity table). Needs the single-ETF exception.</li>
+<li><b>K (big jump on heavy volume):</b> <b>only a proxy</b> for earnings surprises, because real earnings dates and news are not available. {k_trips['p1']['n']} round trips in {P1} (win rate {pct(k_trips['p1']['win_rate'], 0)}, average net return {pct(k_trips['p1']['avg_net'], 2)} per trip).</li>
+<li>News-based strategies were not tested: there is no historical news data, so it cannot be done honestly. The TradingAgents veto is measured forward in paper mode only.</li>
+<li>Data gate for the three sector ETFs passed without exclusions (the December 2019 bad ticks are removed by the existing filter; yearly returns match the bank and PSU-bank indices; details in the rules document).</li>
+</ul>
 
 <h2>G: swing pullback (added after A-F were seen)</h2>
 <p>Rules were written down and committed before the first run (<code>docs/plans/strategy-g-swing.md</code>): Nifty 100, buy a stock above its 200-day average when its 2-day RSI falls below 10, sell when it closes back above its 5-day average, on a 2×ATR stop, or after 10 days. It was run once and is shown as it came out; nothing was tuned. It is judged by the same screen as A-F.</p>
