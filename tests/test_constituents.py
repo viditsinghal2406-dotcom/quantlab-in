@@ -1,7 +1,7 @@
 import pytest
 
-from app.data.base import DataError
-from app.data.constituents import get_constituents
+from quantlab.data.base import DataError
+from quantlab.data.constituents import get_constituents
 
 CSV = "Company Name,Industry,Symbol,Series,ISIN Code\nAcme Ltd,X,ACME,EQ,INE1\nBeta Ltd,Y,BETA,EQ,INE2\n"
 

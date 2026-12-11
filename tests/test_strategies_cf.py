@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.backtest import run
-from app.config import load_config
-from app.strategies import Breakout, ETFRotation, Momentum, high_risk_momentum, week_end_days
+from quantlab.backtest import run
+from quantlab.config import load_config
+from quantlab.strategies import Breakout, ETFRotation, Momentum, high_risk_momentum, week_end_days
 from tests.helpers import Scripted, frame, market
 from tests.test_strategies import N, mk, stock, trend
 
@@ -98,7 +98,7 @@ def test_high_risk_momentum_parameters_and_liquidity_filter():
 
 
 def test_buy_and_hold_enters_once_on_the_first_month_end_and_never_sells():
-    from app.strategies import BuyHold
+    from quantlab.strategies import BuyHold
     mkt = market({"NIFTYBEES": frame(120)})
     s = BuyHold("NIFTYBEES", CFG, start=pd.Timestamp("2020-01-10"))
     days = s.signal_days(mkt)

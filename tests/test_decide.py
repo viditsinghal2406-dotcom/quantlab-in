@@ -2,7 +2,7 @@ import math
 
 import pandas as pd
 
-from app.strategy import Decision, decide, market_ok, rank, stock_ok
+from quantlab.strategy import Decision, decide, market_ok, rank, stock_ok
 
 RANKED = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]
 ALL = set(RANKED)

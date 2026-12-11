@@ -1,6 +1,6 @@
 """Build output/backtest_report.html from output/results.pkl.
 
-Usage: python -m app.report
+Usage: python -m quantlab.report
 """
 import html
 import json
@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.config import ROOT
-from app.metrics import yearly
+from quantlab.config import ROOT
+from quantlab.metrics import yearly
 
 BENCH = "Benchmark: NIFTYBEES buy & hold"
 MAIN = ["A: Momentum", "B: Low volatility", "C: ETF rotation", "D: Blend (50% A, 50% C)",
@@ -487,7 +487,7 @@ def build(path: Path | None = None) -> Path:
 <li><b>Not repaired:</b> demergers and similar events that show as one-day falls (VEDL, TMPV, HEGAM, JSL, J&amp;KBANK, ABREL, PATANJALI); BAGMANE has no data and is excluded.</li>
 <li><b>Order cap:</b> "max 10 orders a day" is read as: sells and stop orders are never blocked but count; a buy needs room for itself plus its stop order. Buys held back by the cap are retried the next trading day.</li>
 <li><b>ETF costs:</b> gold and liquid ETFs pay no STT; equity ETFs pay 0.001% on sales only (Zerodha support pages, read 2026-12-11). Other ETF charge lines use the equity rates.</li>
-<li>Every figure here is reproduced by <code>python -m app.run_backtests</code> then <code>python -m app.report</code>.</li>
+<li>Every figure here is reproduced by <code>python -m quantlab.run_backtests</code> then <code>python -m quantlab.report</code>.</li>
 </ul>
 <div id="tip"></div><script>{JS}</script></body></html>"""
     out = Path(ROOT) / "output" / "backtest_report.html"

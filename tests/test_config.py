@@ -1,4 +1,4 @@
-from app.config import load_config
+from quantlab.config import load_config
 
 
 def test_defaults_match_brief():

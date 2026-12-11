@@ -1,6 +1,6 @@
 """Run every strategy over the cached data and save results.
 
-Usage: python -m app.run_backtests [END_DATE]      -> output/results.pkl
+Usage: python -m quantlab.run_backtests [END_DATE]      -> output/results.pkl
 """
 import copy
 import pickle
@@ -9,19 +9,19 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.backtest import Result, run
-from app.config import ROOT, load_config
-from app.data.base import DataError
-from app.data.cache import CachedSource
-from app.data.cash import extend_cash_gap
-from app.data.constituents import get_constituents
-from app.data.fetch import CORE_ETFS, ETFS, universe_symbols
-from app.data.validate import clean_basic
-from app.data.yf import YFinanceSource
-from app.market import Market
-from app.metrics import blend_equity, cagr, equal_weight_equity, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
-from app.universe import build_pit, load_extra, load_shares, load_split_guard, score_table
-from app.strategies import (BuyHold, Breakout, ETFRotation, GapDrift, LowVol, MomLowVol, Momentum, SectorRotation, Swing,
+from quantlab.backtest import Result, run
+from quantlab.config import ROOT, load_config
+from quantlab.data.base import DataError
+from quantlab.data.cache import CachedSource
+from quantlab.data.cash import extend_cash_gap
+from quantlab.data.constituents import get_constituents
+from quantlab.data.fetch import CORE_ETFS, ETFS, universe_symbols
+from quantlab.data.validate import clean_basic
+from quantlab.data.yf import YFinanceSource
+from quantlab.market import Market
+from quantlab.metrics import blend_equity, cagr, equal_weight_equity, kill_switch_date, max_drawdown, pnl_by_symbol, round_trips, sharpe, summarize, worst_month
+from quantlab.universe import build_pit, load_extra, load_shares, load_split_guard, score_table
+from quantlab.strategies import (BuyHold, Breakout, ETFRotation, GapDrift, LowVol, MomLowVol, Momentum, SectorRotation, Swing,
                             TrendETF, high_risk_momentum)
 
 START, SPLIT = "2016-01-01", "2022-12-31"

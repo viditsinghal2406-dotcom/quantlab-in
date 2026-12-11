@@ -2,7 +2,7 @@ import time
 
 import pandas as pd
 
-from app.data.base import COLUMNS, DataError
+from quantlab.data.base import COLUMNS, DataError
 
 _RENAME = {"Open": "open", "High": "high", "Low": "low", "Close": "close",
            "Adj Close": "adj_close", "Volume": "volume"}

@@ -2,11 +2,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.backtest import run
-from app.config import load_config
-from app.report import clear_pass
-from app.strategies import GapDrift, MomLowVol, SectorRotation, TrendETF
-from app.strategy import mom_lowvol_scores
+from quantlab.backtest import run
+from quantlab.config import load_config
+from quantlab.report import clear_pass
+from quantlab.strategies import GapDrift, MomLowVol, SectorRotation, TrendETF
+from quantlab.strategy import mom_lowvol_scores
 from tests.helpers import frame, market
 from tests.test_strategies import N, mk, stock, trend
 

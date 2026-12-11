@@ -1,0 +1,14 @@
+$BAGMANE.NS: possibly delisted; no timezone found
+
+1 Failed download:
+['BAGMANE.NS']: possibly delisted; no timezone found
+$BAGMANE.NS: possibly delisted; no timezone found
+
+1 Failed download:
+['BAGMANE.NS']: possibly delisted; no timezone found
+$BAGMANE.NS: possibly delisted; no timezone found
+
+1 Failed download:
+['BAGMANE.NS']: possibly delisted; no timezone found
+{'overlap': [{'index': 'niftymidcap150', 'date': '20190201', 'real': 150, 'no_data': 23, 'present': 127, 'hit_in_E_universe': 108}, {'index': 'niftymidcap150', 'date': '20230808', 'real': 150, 'no_data': 5, 'present': 145, 'hit_in_E_universe': 124}, {'index': 'niftysmallcap250', 'date': '20180309', 'real': 250, 'no_data': 55, 'present': 195, 'hit_in_E_universe': 126}, {'index': 'niftysmallcap250', 'date': '20190202', 'real': 250, 'no_data': 42, 'present': 208, 'hit_in_E_universe': 131}, {'index': 'niftysmallcap250', 'date': '20240708', 'real': 251, 'no_data': 9, 'present': 242, 'hit_in_E_universe': 135}], 'forced': {'A': (18, 61), 'B': (8, 84), 'H': (4, 57), 'E': (29, 70)}}
+finished

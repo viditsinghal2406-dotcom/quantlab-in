@@ -1,10 +1,10 @@
 """Extra point-in-time diagnostics: overlap with the real midcap/smallcap snapshots, and forced non-member sells."""
 import glob, os, pickle
 import pandas as pd
-from app.backtest import run
-from app.config import ROOT, load_config
-from app.run_backtests import START, load_pit_market, pit_universes, run_d
-from app.strategies import LowVol, Momentum, MomLowVol, high_risk_momentum
+from quantlab.backtest import run
+from quantlab.config import ROOT, load_config
+from quantlab.run_backtests import START, load_pit_market, pit_universes, run_d
+from quantlab.strategies import LowVol, Momentum, MomLowVol, high_risk_momentum
 
 
 def overlap(mkt, U, cache):

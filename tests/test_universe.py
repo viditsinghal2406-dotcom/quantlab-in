@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.config import load_config
-from app.strategies import GapDrift, LowVol, MomLowVol, Momentum, Swing, Breakout
-from app.universe import PIT, build_pit, recon_days, score_table
+from quantlab.config import load_config
+from quantlab.strategies import GapDrift, LowVol, MomLowVol, Momentum, Swing, Breakout
+from quantlab.universe import PIT, build_pit, recon_days, score_table
 from tests.helpers import frame, market
 from tests.test_strategies import N, mk, stock
 

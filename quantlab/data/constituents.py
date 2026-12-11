@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from app.data.base import DataError
+from quantlab.data.base import DataError
 
 BASE = "https://nsearchives.nseindia.com/content/indices/"
 FILES = {

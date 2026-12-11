@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.data.base import DataError
+from quantlab.data.base import DataError
 
 
 class CachedSource:

@@ -1,7 +1,7 @@
 import pytest
 
-from app.config import load_config
-from app.costs import charges, fill_price
+from quantlab.config import load_config
+from quantlab.costs import charges, fill_price
 
 C = load_config().costs
 

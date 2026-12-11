@@ -2,8 +2,8 @@
 import numpy as np
 import pandas as pd
 
-from app.backtest import Plan
-from app.market import Market
+from quantlab.backtest import Plan
+from quantlab.market import Market
 
 
 def frame(n, open_=100.0, close=100.0, adj=None, volume=1_000_000, rng=2.0, start="2020-01-01"):

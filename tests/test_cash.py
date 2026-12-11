@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.data.cash import extend_cash_gap
+from quantlab.data.cash import extend_cash_gap
 
 
 def _series(n_active=300, n_flat=100):

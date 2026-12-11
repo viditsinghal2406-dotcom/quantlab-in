@@ -2,9 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.backtest import run
-from app.config import load_config
-from app.costs import charges
+from quantlab.backtest import run
+from quantlab.config import load_config
+from quantlab.costs import charges
 from tests.helpers import Scripted, frame, market
 
 CFG = load_config()

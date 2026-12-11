@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.config import load_config
-from app.strategies import LowVol, Momentum, month_end_days
-from app.strategy import momentum_score, momentum_scores
+from quantlab.config import load_config
+from quantlab.strategies import LowVol, Momentum, month_end_days
+from quantlab.strategy import momentum_score, momentum_scores
 from tests.helpers import frame, market
 
 CFG = load_config()

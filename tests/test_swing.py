@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.backtest import run
-from app.config import load_config
-from app.strategies import Swing
-from app.strategy import rsi
+from quantlab.backtest import run
+from quantlab.config import load_config
+from quantlab.strategies import Swing
+from quantlab.strategy import rsi
 from tests.helpers import frame, market
 
 CFG = load_config()

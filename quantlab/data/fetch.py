@@ -1,16 +1,16 @@
 """Download and cache prices for every universe the backtest needs.
 
-Usage: python -m app.data.fetch [END_DATE]    (default: today)
+Usage: python -m quantlab.data.fetch [END_DATE]    (default: today)
 """
 import sys
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 
-from app.config import load_config
-from app.data.base import DataError
-from app.data.cache import CachedSource
-from app.data.constituents import get_constituents
-from app.data.yf import YFinanceSource
+from quantlab.config import load_config
+from quantlab.data.base import DataError
+from quantlab.data.cache import CachedSource
+from quantlab.data.constituents import get_constituents
+from quantlab.data.yf import YFinanceSource
 
 CORE_ETFS = ["NIFTYBEES", "JUNIORBEES", "GOLDBEES", "LIQUIDBEES"]
 SECTOR_ETFS = ["BANKBEES", "PSUBNKBEES", "CPSEETF"]

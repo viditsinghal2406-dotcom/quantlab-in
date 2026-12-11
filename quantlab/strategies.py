@@ -3,8 +3,8 @@ import math
 
 import pandas as pd
 
-from app.backtest import Plan
-from app.strategy import decide, market_ok, mom_lowvol_scores, momentum_scores, rank, rsi
+from quantlab.backtest import Plan
+from quantlab.strategy import decide, market_ok, mom_lowvol_scores, momentum_scores, rank, rsi
 
 
 def month_end_days(calendar: pd.DatetimeIndex) -> set:

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.strategy import atr, momentum_score, sma
+from quantlab.strategy import atr, momentum_score, sma
 
 
 def _prices(n=300, up=0.01, down=-0.004):

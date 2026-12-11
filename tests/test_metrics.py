@@ -4,7 +4,7 @@ import math
 import pandas as pd
 import pytest
 
-from app.metrics import cagr, kill_switch_date, max_drawdown, sharpe, worst_month, yearly
+from quantlab.metrics import cagr, kill_switch_date, max_drawdown, sharpe, worst_month, yearly
 
 
 def eq(values, start="2020-01-01"):
@@ -49,8 +49,8 @@ def test_kill_switch_date_is_first_day_15_percent_below_peak():
 
 
 def test_pnl_by_symbol_and_turnover():
-    from app.backtest import Result
-    from app.metrics import pnl_by_symbol, summarize
+    from quantlab.backtest import Result
+    from quantlab.metrics import pnl_by_symbol, summarize
     tr = pd.DataFrame([
         dict(date=pd.Timestamp("2020-01-03"), symbol="AAA", side="BUY", qty=10, price=100.0, value=1000.0, charges=2.0, slippage=1.0, reason="signal"),
         dict(date=pd.Timestamp("2020-02-03"), symbol="AAA", side="SELL", qty=10, price=120.0, value=1200.0, charges=20.0, slippage=1.0, reason="signal"),
@@ -64,7 +64,7 @@ def test_pnl_by_symbol_and_turnover():
 
 
 def test_blend_equity_rebalances_monthly():
-    from app.metrics import blend_equity
+    from quantlab.metrics import blend_equity
     idx = pd.to_datetime(["2020-01-01", "2020-01-02", "2020-02-03", "2020-02-04"])
     a = pd.Series([100.0, 110.0, 110.0, 110.0], index=idx)      # +10% on Jan 2, flat after
     b = pd.Series([100.0, 100.0, 100.0, 100.0], index=idx)
@@ -77,8 +77,8 @@ def test_blend_equity_rebalances_monthly():
 
 
 def test_round_trips_pair_buys_with_sells_and_net_of_charges():
-    from app.backtest import Result
-    from app.metrics import round_trips
+    from quantlab.backtest import Result
+    from quantlab.metrics import round_trips
     d = pd.Timestamp
     tr = pd.DataFrame([
         dict(date=d("2020-01-03"), symbol="A", side="BUY", qty=10, price=100.0, value=1000.0, charges=5.0, slippage=0, reason="signal"),
@@ -94,7 +94,7 @@ def test_round_trips_pair_buys_with_sells_and_net_of_charges():
 
 
 def test_equal_weight_equity_averages_available_names_only():
-    from app.metrics import equal_weight_equity
+    from quantlab.metrics import equal_weight_equity
     idx = pd.bdate_range("2020-01-01", periods=4)
     adj = pd.DataFrame({"A": [100.0, 110.0, 110.0, 121.0], "B": [np.nan, np.nan, 50.0, 50.0]}, index=idx)
     e = equal_weight_equity(adj, 1000.0)
@@ -105,7 +105,7 @@ def test_equal_weight_equity_averages_available_names_only():
 
 
 def test_equal_weight_equity_respects_a_membership_mask():
-    from app.metrics import equal_weight_equity
+    from quantlab.metrics import equal_weight_equity
     idx = pd.bdate_range("2020-01-01", periods=3)
     adj = pd.DataFrame({"A": [100.0, 110.0, 110.0], "B": [100.0, 100.0, 120.0]}, index=idx)
     mask = pd.DataFrame({"A": [True, True, False], "B": [False, False, True]}, index=idx)

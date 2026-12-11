@@ -6,8 +6,8 @@ so affordability for stocks that split later is approximate (documented in the r
 """
 import pandas as pd
 
-from app.data.validate import clean_basic, fix_unadjusted_splits
-from app.strategy import atr as atr_series
+from quantlab.data.validate import clean_basic, fix_unadjusted_splits
+from quantlab.strategy import atr as atr_series
 
 STALE_DAYS = 5     # a gap longer than this many bars makes a stock ineligible (e.g. suspended)
 

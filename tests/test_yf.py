@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from app.data.base import COLUMNS, DataError
-from app.data.yf import YFinanceSource
+from quantlab.data.base import COLUMNS, DataError
+from quantlab.data.yf import YFinanceSource
 
 
 def _raw():

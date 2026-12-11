@@ -1,9 +1,9 @@
 import pandas as pd
 import pytest
 
-from app.data.base import DataError
-from app.data.cache import CachedSource
-from app.data.validate import validate
+from quantlab.data.base import DataError
+from quantlab.data.cache import CachedSource
+from quantlab.data.validate import validate
 
 
 def _frame(n=5, start="2020-01-01"):
@@ -50,7 +50,7 @@ def test_validate_flags_gap_zero_volume_and_unadjusted_split():
 
 
 def test_clean_drops_zero_volume_and_non_calendar_rows():
-    from app.data.validate import clean
+    from quantlab.data.validate import clean
     df = _frame(10)
     df.loc[df.index[3], "volume"] = 0
     calendar = df.index.delete(6)             # index did not trade on the 7th day
@@ -69,7 +69,7 @@ def _split_frame(drop=0.25, vol_mult=4.0, rebound=False, n=60, at=30):
 
 
 def test_unadjusted_4_to_1_split_is_repaired():
-    from app.data.validate import fix_unadjusted_splits
+    from quantlab.data.validate import fix_unadjusted_splits
     out, events = fix_unadjusted_splits(_split_frame(0.25, 4.0), "XYZ")
     assert len(events) == 1 and events[0][1] == 4
     assert out["close"].round(6).nunique() == 1 and out["close"].iloc[0] == pytest.approx(25.0)   # history divided by 4
@@ -78,7 +78,7 @@ def test_unadjusted_4_to_1_split_is_repaired():
 
 
 def test_split_guard_only_repairs_drops_confirmed_by_recorded_splits():
-    from app.data.validate import fix_unadjusted_splits
+    from quantlab.data.validate import fix_unadjusted_splits
     df = _split_frame(0.25, 4.0)
     day = df.index[30]
     out, ev = fix_unadjusted_splits(df, "XYZ", allowed=[])                       # no recorded split: a real collapse, left alone
@@ -90,7 +90,7 @@ def test_split_guard_only_repairs_drops_confirmed_by_recorded_splits():
 
 
 def test_real_crash_that_rebounds_or_non_integer_drop_is_not_touched():
-    from app.data.validate import fix_unadjusted_splits
+    from quantlab.data.validate import fix_unadjusted_splits
     for df in (_split_frame(0.25, 4.0, rebound=True),            # rebounds within days: a crash, not a split
                _split_frame(0.40, 2.5),                          # 2.5x is not a split ratio (demerger-like)
                _split_frame(0.25, 0.4)):                         # trading got quieter: not a split
@@ -99,7 +99,7 @@ def test_real_crash_that_rebounds_or_non_integer_drop_is_not_touched():
 
 
 def test_clean_can_keep_zero_volume_rows_for_etfs():
-    from app.data.validate import clean
+    from quantlab.data.validate import clean
     df = _frame(10)
     df["volume"] = 0                          # Yahoo reports no volume for LIQUIDBEES before mid-2023
     assert len(clean(df)) == 0
@@ -108,7 +108,7 @@ def test_clean_can_keep_zero_volume_rows_for_etfs():
 
 def test_market_keeps_zero_volume_bars_for_listed_symbols():
     from tests.helpers import frame, market
-    from app.market import Market
+    from quantlab.market import Market
     etf = frame(30); etf["volume"] = 0.0
     idx = frame(30)
     m = Market.from_frames({"LIQUIDBEES": etf, "^NSEI": idx}, "^NSEI", keep_zero_volume={"LIQUIDBEES"})
@@ -119,14 +119,14 @@ def test_market_keeps_zero_volume_bars_for_listed_symbols():
 
 def test_fill_at_close_replaces_opens_for_listed_symbols_only():
     from tests.helpers import frame
-    from app.market import Market
+    from quantlab.market import Market
     a, b, idx = frame(30, open_=110.0, close=100.0), frame(30, open_=110.0, close=100.0), frame(30)
     m = Market.from_frames({"AAA": a, "BBB": b, "^NSEI": idx}, "^NSEI", fill_at_close={"AAA"})
     assert (m.open["AAA"] == 100.0).all() and (m.open["BBB"] == 110.0).all()
 
 
 def test_clean_drops_one_day_price_glitch_but_keeps_real_level_shift():
-    from app.data.validate import clean
+    from quantlab.data.validate import clean
     df = _frame(40)
     # glitch: price printed at 1/10 for two consecutive days (seen in NIFTYBEES/GOLDBEES Dec 2019)
     df.loc[df.index[20:22], ["open", "high", "low", "close", "adj_close"]] /= 10

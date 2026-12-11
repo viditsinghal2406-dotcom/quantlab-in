@@ -1,4 +1,4 @@
-from app.report import BENCH, MAIN, recommendation
+from quantlab.report import BENCH, MAIN, recommendation
 
 
 def _table(p1, p2, bench=(0.7, 0.5)):

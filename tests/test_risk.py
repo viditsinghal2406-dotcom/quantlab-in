@@ -3,8 +3,8 @@ import random
 
 import pytest
 
-from app.config import load_config
-from app.risk import (Order, Portfolio, Position, apply, check_batch, check_order, live_allowed,
+from quantlab.config import load_config
+from quantlab.risk import (Order, Portfolio, Position, apply, check_batch, check_order, live_allowed,
                       position_budget, position_size, reset_kill_switch, update_kill_switch)
 
 L = load_config().risk

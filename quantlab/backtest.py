@@ -1,8 +1,8 @@
 """Daily-bar backtest engine.
 
 Timing: signals use data up to the signal day's close; orders fill at the NEXT bar's open with slippage.
-Stops are checked on closes and exit at the next open. Costs come from app.costs; every buy passes through
-app.risk.check_batch (the fat-finger price guard is disabled here by passing each order's own price as the
+Stops are checked on closes and exit at the next open. Costs come from quantlab.costs; every buy passes through
+quantlab.risk.check_batch (the fat-finger price guard is disabled here by passing each order's own price as the
 "last close", because simulated fills are not typed prices). The kill switch is NOT simulated: the report
 states when a 15% drawdown would have switched it on.
 """
@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from app.costs import charges
-from app.market import STALE_DAYS
-from app.risk import Order, Portfolio, Position, check_batch, position_budget, position_size
+from quantlab.costs import charges
+from quantlab.market import STALE_DAYS
+from quantlab.risk import Order, Portfolio, Position, check_batch, position_budget, position_size
 
 
 @dataclass
