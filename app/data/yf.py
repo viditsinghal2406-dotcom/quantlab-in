@@ -26,6 +26,8 @@ class YFinanceSource:
 
     def get_daily(self, symbol: str, start: str, end: str) -> pd.DataFrame:
         ticker = self._ticker(symbol)
+        # yfinance's `end` is exclusive; add a day so the end date's bar is included.
+        end = (pd.Timestamp(end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
         for attempt in range(self._retries):
             try:
                 raw = self._download(ticker, start, end)

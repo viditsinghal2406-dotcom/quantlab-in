@@ -49,5 +49,15 @@ def test_validate_flags_gap_zero_volume_and_unadjusted_split():
     assert {"gap", "zero_volume", "possible_split"} <= kinds
 
 
+def test_clean_drops_zero_volume_and_non_calendar_rows():
+    from app.data.validate import clean
+    df = _frame(10)
+    df.loc[df.index[3], "volume"] = 0
+    calendar = df.index.delete(6)             # index did not trade on the 7th day
+    out = clean(df, calendar)
+    assert list(out.index) == [d for i, d in enumerate(df.index) if i not in (3, 6)]
+    assert len(clean(df)) == 9                # without a calendar only zero-volume rows go
+
+
 def test_validate_clean_frame_has_no_issues():
     assert validate(_frame(40), "ABC.NS") == []

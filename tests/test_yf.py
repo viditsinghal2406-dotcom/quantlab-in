@@ -27,6 +27,13 @@ def test_normalises_columns_and_adds_ns_suffix():
     assert df["adj_close"].iloc[0] == 1.4
 
 
+def test_end_date_is_made_inclusive():
+    seen = {}
+    src = YFinanceSource(download=lambda t, s, e: (seen.update(end=e), _raw())[1], sleep=lambda s: None)
+    src.get_daily("X", "2020-01-01", "2020-02-01")
+    assert seen["end"] == "2020-02-02"     # yfinance's end is exclusive
+
+
 def test_retries_three_times_then_raises():
     calls = []
 

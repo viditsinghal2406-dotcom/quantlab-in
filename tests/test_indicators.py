@@ -35,6 +35,16 @@ def test_score_matches_hand_calculation():
     assert expected > 0                    # sanity: the series trends up
 
 
+def test_score_tiny_case_checkable_by_eye():
+    # lookback=4, skip=1, asof = last bar (position 5) -> window is positions 1..4 = 100, 110, 99, 108.9
+    # (the final 50 is the skipped most recent month and must not matter).
+    # window return = 108.9/100 - 1 = 0.089
+    # daily returns = +10%, -10%, +10%; mean 1/30; sample std = sqrt(0.026667/2) = 0.115470
+    # annualised vol = 0.115470 * sqrt(252) = 1.833030; score = 0.089 / 1.833030 = 0.0485535
+    p = pd.Series([100, 100, 110, 99, 108.9, 50], index=pd.bdate_range("2020-01-01", periods=6))
+    assert momentum_score(p, p.index[-1], lookback=4, skip=1) == pytest.approx(0.0485535, abs=1e-6)
+
+
 def test_score_nan_when_history_too_short():
     p = _prices(252)                       # needs 253 bars
     assert math.isnan(momentum_score(p, p.index[-1]))
