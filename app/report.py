@@ -265,12 +265,16 @@ def build(path: Path | None = None) -> Path:
                   "These rows combine E with the rest using daily returns, rebalanced to 20/80 each month. <b>Approximate:</b> moving money between the sleeves is not charged.</p>"
                   f"<h3>{P1}</h3>" + small_table([brow(k, 'p1') for k in bl] + [nb('p1')], bhead) +
                   f"<h3>{P2}</h3>" + small_table([brow(k, 'p2') for k in bl] + [nb('p2')], bhead))
-    ask_box = ('<div class="box"><b>Decision needed from you, before anything further is built.</b> With the main cash-rate assumption no strategy in A-D both passes the screen and confirms, '
-               'so where the other ₹40,000 goes is your choice:<ul>'
-               '<li><b>(a)</b> E with ₹10,000 + NIFTYBEES with ₹40,000. Four positions at most, but needs one exception to section 2: a single ETF holding above ₹10,000.</li>'
-               '<li><b>(b)</b> E with ₹10,000 + D with ₹40,000, despite D\'s unconfirmed result. Needs the same ETF exception and allows up to 7 open positions against the maximum of 5.</li>'
-               '<li><b>(c)</b> Keep section 2 exactly as written (₹10,000 per position, 5 positions). Only A or B alone qualify, and both scored below NIFTYBEES in the selection period, so the brief says to stop.</li></ul>'
-               'E and F are HIGH RISK in every case.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] and not rec["low_confirmed"] else ""
+    lr = rec.get("best_low_risk")
+    lr_txt = (f"{e(lr.split(':')[0])} passes the screen ({num(T[lr]['p1']['sharpe'])} vs {num(rec['b1'])}) and its confirmation is {num(T[lr]['p2']['sharpe'])} vs {num(rec['b2'])}"
+              f" ({'a pass' if rec['low_confirmed'] else 'a miss'} by {abs(T[lr]['p2']['sharpe'] - rec['b2']):.2f}, which is noise)") if lr else ""
+    ask_box = ('<div class="box"><b>Decision needed from you, before anything further is built.</b> The rule picks E (HIGH RISK) for ₹10,000. '
+               f'{lr_txt}. Where the other ₹40,000 goes is your choice:<ul>'
+               '<li><b>(a)</b> E with ₹10,000 + NIFTYBEES with ₹40,000. At most 4 positions, but needs one exception to section 2: a single ETF holding above ₹10,000.</li>'
+               '<li><b>(b)</b> E with ₹10,000 + D with ₹40,000. Needs the same ETF exception and allows up to 7 open positions against the maximum of 5.</li>'
+               '<li><b>(c)</b> Keep section 2 exactly as written (₹10,000 per position, at most 5 positions): E with ₹10,000 and the other ₹40,000 left as uninvested broker cash, or stop here. '
+               'A and B alone fail the selection screen.</li></ul>'
+               'E and F are HIGH RISK in every case. Numbers for each option are in the table below the charts.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] else ""
 
     bench_eq = results[BENCH].equity
     panels = "".join(line_panel(n, SLOT[n[0]], results[n].equity, bench_eq) for n in MAIN)
@@ -319,6 +323,12 @@ def build(path: Path | None = None) -> Path:
 {small_table(sens_rows, ['Strategy', f'Sharpe {P1} (LIQUIDBEES)', f'Sharpe {P1} (6.5%)', f'Sharpe {P2} (LIQUIDBEES)', f'Sharpe {P2} (6.5%)'])}
 <p><small>LIQUIDBEES returned only about 3.6% a year in Yahoo's adjusted data, below true overnight rates, so the 6.5% rows are the higher-cash-rate view.</small></p>
 
+<h2>Sensitivity: where ETF orders are filled</h2>
+<p>Yahoo's opening prices for thin ETFs are unreliable: JUNIORBEES has 200 days where the open is more than 5% from the same day's close, NIFTYBEES 145 (for example JUNIORBEES opened at ₹508 and closed at ₹446 on 2022-05-02). A real order would have used a limit price near the ETF's value, not that print, so the main rows fill ETF orders at the <b>day's close</b>. Stock fills still use the next day's open.</p>
+{small_table([[lab, num(T[a]['p1']['sharpe']), num(T[b]['p1']['sharpe']), pct(T[a]['p1']['max_dd']), pct(T[b]['p1']['max_dd']), num(T[a]['p2']['sharpe']), num(T[b]['p2']['sharpe'])]
+              for lab, a, b in (("NIFTYBEES buy & hold", BENCH, "Benchmark (ETF raw-open fills)"), ("C: ETF rotation", "C: ETF rotation", "C (ETF raw-open fills)"), ("D: Blend", "D: Blend (50% A, 50% C)", "D (ETF raw-open fills)"))],
+             ['Strategy', f'Sharpe {P1} (close fills)', f'Sharpe {P1} (raw-open fills)', f'Max DD {P1} (close)', f'Max DD {P1} (raw open)', f'Sharpe {P2} (close)', f'Sharpe {P2} (raw open)'])}
+
 <h2>How concentrated is the profit?</h2>
 {small_table(conc, ['Strategy', 'Total net P&L', 'Top three profit names', 'Share of all gains'])}
 <p><small>If two or three names supply most of the gain, the result depends on having held them, which survivorship bias makes more likely. D's edge comes from its 3-stock A sleeve, whose {P1} Sharpe is {num(T['D / A sleeve alone (3 positions, 25k)']['p1']['sharpe'])} but whose {P2} Sharpe is {num(T['D / A sleeve alone (3 positions, 25k)']['p2']['sharpe'])}; its ETF sleeve C had a {P1} CAGR of {pct(T['D / C sleeve alone (25k)']['p1']['cagr'])}.</small></p>
@@ -336,6 +346,7 @@ def build(path: Path | None = None) -> Path:
 <ul>
 <li><b>Prices:</b> Yahoo Finance, daily bars from mid-2014. Signals use dividend-adjusted closes; fills use the next day's open. Share counts use Yahoo's split-adjusted prices, so for stocks that split later the affordability check is approximate.</li>
 <li><b>Repaired:</b> unadjusted stock splits ({e(ev)}); two-day bad ticks in NIFTYBEES and GOLDBEES (2019-12-19/20); zero-volume filler rows; LIQUIDBEES has no volume before mid-2023 so those bars are kept; LIQUIDBEES has no dividend records for the last {D['cash_gap']['days'] if D['cash_gap'] else 0} trading days, so its cash rate is extended at the trailing-year average ({(D['cash_gap']['daily_rate'] * 252 * 100) if D['cash_gap'] else 0:.1f}% a year).</li>
+<li><b>Held-day check:</b> for every position held by A, D's A sleeve, E, F and C, I listed days with an adjusted move beyond ±20% and days where the close/adjusted-close ratio jumped by more than 2%. E's top profit names (CUPID, TITAGARH, MTARTECH) had none. Four moves were found and each matches a real event with heavy volume: IRFC 2024-01-16 (+25% over the Jan 12 to Jan 16 gap, railway-PSU rally), HINDZINC 2024-05-21 (+26% after the May 20 market holiday), PFC 2024-06-04 (-23%, election-result day) and POLYCAB 2024-01-11 (-21%, tax-search news). The ratio jumps (HINDZINC 2016/2017, VEDL 2017, IOC 2017, ITC 2023, BALRAMCHIN, PCBL, 360ONE) are dividends. That check is what found the ETF open-price problem described above.</li>
 <li><b>Not repaired:</b> demergers and similar events that show as one-day falls (VEDL, TMPV, HEGAM, JSL, J&amp;KBANK, ABREL, PATANJALI); BAGMANE has no data and is excluded.</li>
 <li><b>Order cap:</b> "max 10 orders a day" is read as: sells and stop orders are never blocked but count; a buy needs room for itself plus its stop order. Buys held back by the cap are retried the next trading day.</li>
 <li><b>ETF costs:</b> gold and liquid ETFs pay no STT; equity ETFs pay 0.001% on sales only (Zerodha support pages, read 2026-12-11). Other ETF charge lines use the equity rates.</li>

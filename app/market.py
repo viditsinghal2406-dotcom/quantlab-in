@@ -24,7 +24,7 @@ class Market:
 
     @classmethod
     def from_frames(cls, frames: dict, calendar_symbol: str = "^NSEI", cash_rate=None,
-                    keep_zero_volume=()) -> "Market":
+                    keep_zero_volume=(), fill_at_close=()) -> "Market":
         calendar = frames[calendar_symbol].index
         cleaned, events = {}, []
         for s, df in frames.items():
@@ -35,10 +35,15 @@ class Market:
             events += [(s, str(d.date()), k) for d, k in ev]
         cols = ["open", "high", "low", "close", "adj_close", "volume"]
         wide = {c: pd.DataFrame({s: df[c] for s, df in cleaned.items()}).reindex(calendar) for c in cols}
+        raw_open = wide["open"].copy()
+        for s in fill_at_close:                    # thin ETFs print junk opens; fills use the close instead
+            if s in wide["open"]:
+                wide["open"][s] = wide["close"][s]
         if cash_rate is None:
             cash_rate = pd.Series(0.0, index=calendar)
         m = cls(calendar, cleaned, wide, cash_rate.reindex(calendar).fillna(0.0))
         m.split_events = events
+        m.raw_open = raw_open
         return m
 
     def atr(self, symbol: str, n: int = 14) -> pd.Series:

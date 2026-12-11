@@ -27,13 +27,14 @@ FULL_START = "2010-01-01"      # Yahoo's ETF history begins 2009-01-02; one year
 FLAT_CASH = 0.065
 
 
-def _market(frames, cal):
+def _market(frames, cal, etf_fill_at_close=True):
     """Repair the cash proxy, then build the Market with LIQUIDBEES' daily return as the cash rate."""
     lb = frames["LIQUIDBEES"].copy()
     lb["adj_close"], info = extend_cash_gap(lb["adj_close"])
     frames["LIQUIDBEES"] = lb
     rate = clean_basic(lb, cal, drop_zero_volume=False)["adj_close"].pct_change().reindex(cal).fillna(0.0)
-    return Market.from_frames(frames, "^NSEI", cash_rate=rate, keep_zero_volume=set(ETFS)), info
+    return Market.from_frames(frames, "^NSEI", cash_rate=rate, keep_zero_volume=set(ETFS),
+                        fill_at_close=set(ETFS) if etf_fill_at_close else ()), info
 
 
 def load_market(cfg, end: str):
@@ -112,6 +113,12 @@ def run_all(cfg, mkt: Market, end: str):
     out["D (cash 6.5% flat)"] = run_d(cfg, m65, end, n100)[0]
     out["E (cash 6.5% flat)"] = go(high_risk_momentum(mid_small, cfg), m65)
     out["F (cash 6.5% flat)"] = go(Breakout(n500, cfg), m65)
+    # sensitivity: ETF fills at Yahoo's raw next-day open (thin ETFs print unreliable opens)
+    raw = copy.copy(mkt)
+    raw.open = mkt.raw_open
+    out["Benchmark (ETF raw-open fills)"] = go(BuyHold("NIFTYBEES", cfg, START), raw)
+    out["C (ETF raw-open fills)"] = go(ETFRotation(cfg), raw)
+    out["D (ETF raw-open fills)"] = run_d(cfg, raw, end, n100)[0]
     return out
 
 
@@ -143,8 +150,10 @@ def main(end: str):
         pnl[name] = pnl_by_symbol(r)
     blends = {}
     e_eq = results["E: Small/mid-cap momentum (HIGH RISK)"].equity
-    for label, rest in (("20% E + 80% D", "D: Blend (50% A, 50% C)"), ("20% E + 80% NIFTYBEES", "Benchmark: NIFTYBEES buy & hold")):
-        eq = blend_equity(e_eq, results[rest].equity, 0.2, cfg.risk.capital_inr)
+    cash0 = pd.Series(1.0, index=results["Benchmark: NIFTYBEES buy & hold"].equity.index)     # broker cash earns 0%
+    for label, rest in (("20% E + 80% D", "D: Blend (50% A, 50% C)"), ("20% E + 80% NIFTYBEES", "Benchmark: NIFTYBEES buy & hold"),
+                        ("20% E + 80% uninvested cash (0% interest)", None)):
+        eq = blend_equity(e_eq, results[rest].equity if rest else cash0, 0.2, cfg.risk.capital_inr)
         row = {}
         for per, (a, b) in {"p1": (START, SPLIT), "p2": ("2023-01-01", None)}.items():
             x = eq.loc[a:b]

@@ -105,6 +105,14 @@ def test_market_keeps_zero_volume_bars_for_listed_symbols():
     assert m2.adj["LIQUIDBEES"].isna().all()
 
 
+def test_fill_at_close_replaces_opens_for_listed_symbols_only():
+    from tests.helpers import frame
+    from app.market import Market
+    a, b, idx = frame(30, open_=110.0, close=100.0), frame(30, open_=110.0, close=100.0), frame(30)
+    m = Market.from_frames({"AAA": a, "BBB": b, "^NSEI": idx}, "^NSEI", fill_at_close={"AAA"})
+    assert (m.open["AAA"] == 100.0).all() and (m.open["BBB"] == 110.0).all()
+
+
 def test_clean_drops_one_day_price_glitch_but_keeps_real_level_shift():
     from app.data.validate import clean
     df = _frame(40)
