@@ -44,6 +44,7 @@ def run(strategy, mkt, start, end, cfg) -> Result:
     if isinstance(end, str):
         i1 = int(mkt.calendar.searchsorted(pd.Timestamp(end), side="right")) - 1
     cal, slip = mkt.calendar, strategy.slippage_pct
+    kind_of = getattr(strategy, "charge_kind", lambda s: "equity")
     limits = dataclasses.replace(cfg.risk, max_positions=strategy.max_positions,
                                  max_position_inr=strategy.position_cap, min_cash_inr=strategy.min_cash)
     cash = float(strategy.capital)
@@ -86,11 +87,11 @@ def run(strategy, mkt, start, end, cfg) -> Result:
             if sells:
                 pf = Portfolio(cash, {s: Position(h["qty"], values[s] / h["qty"]) for s, h in held.items()})
                 ok, bad = check_batch([o for o, _, _ in sells], pf, {o.symbol: o.price for o, _, _ in sells},
-                                      lambda o: charges("SELL", o.qty, o.price, cfg.costs).total, limits)
+                                      lambda o: charges("SELL", o.qty, o.price, cfg.costs, kind=kind_of(o.symbol)).total, limits)
                 if bad:
                     raise RuntimeError(f"risk module rejected a SELL on {date.date()}: {bad}")
                 for o, why, gross in sells:
-                    ch = charges("SELL", o.qty, o.price, cfg.costs)
+                    ch = charges("SELL", o.qty, o.price, cfg.costs, kind=kind_of(o.symbol))
                     sale = gross * (1 - slip)
                     cash += sale - ch.total
                     trades.append(dict(date=date, symbol=o.symbol, side="SELL", qty=o.qty, price=sale / o.qty,
@@ -123,7 +124,7 @@ def run(strategy, mkt, start, end, cfg) -> Result:
                 pf = Portfolio(cash, {s: Position(h["qty"], mark(s, i - 1) / h["qty"]) for s, h in held.items()},
                                orders_today=orders_today)
                 ok, bad = check_batch(orders, pf, {o.symbol: o.price for o in orders},
-                                      lambda o: charges("BUY", o.qty, o.price, cfg.costs).total, limits)
+                                      lambda o: charges("BUY", o.qty, o.price, cfg.costs, kind=kind_of(o.symbol)).total, limits)
                 for o, why in bad:
                     for w in why:
                         rej[w] += 1
@@ -132,7 +133,7 @@ def run(strategy, mkt, start, end, cfg) -> Result:
                         rej["order cap retried"] += 1
                 for o in ok:
                     open_, adj_open = meta[o.symbol]
-                    ch = charges("BUY", o.qty, o.price, cfg.costs)
+                    ch = charges("BUY", o.qty, o.price, cfg.costs, kind=kind_of(o.symbol))
                     cash -= o.qty * o.price + ch.total
                     units = o.qty * open_ / adj_open
                     stop, hi = None, adj_open

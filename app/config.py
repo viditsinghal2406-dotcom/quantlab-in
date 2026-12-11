@@ -37,6 +37,7 @@ class CostsCfg:
     checked_on: str
     brokerage_pct: float
     stt_pct: float
+    etf_stt_pct: float
     exchange_pct: float
     sebi_pct: float
     stamp_buy_pct: float

@@ -57,6 +57,27 @@ def test_matches_zerodhas_own_calculator_formula_excluding_dp():
     assert ours == pytest.approx(23.77, abs=1e-9)
 
 
+# ETFs (support.zerodha.com "stt-etfs" and "charges-for-trading-in-liquidbees", read 2026-12-11):
+# gold and liquid ETFs: no STT. Other (equity) ETFs: STT 0.001% on the SELL side only for delivery.
+# All other lines treated like equity (Liquid BeES page shows an older 0.00297% and a Rs9.50+GST DP; we keep the
+# equity figures, which are slightly higher, i.e. conservative).
+def test_equity_etf_buy_has_no_stt_and_sell_has_tiny_stt():
+    buy = charges("BUY", 50, 200.0, C, kind="etf_equity")
+    assert buy.stt == 0 and buy.total == pytest.approx(2.38, abs=1e-9)   # 0.31 + 0.01 + stamp 2 + gst 0.06
+    assert charges("SELL", 1000, 100.0, C, kind="etf_equity").stt == 1   # 0.001% of 100,000 = 1.00
+    assert charges("SELL", 50, 210.0, C, kind="etf_equity").stt == 0     # 0.105 rounds to 0
+
+
+def test_gold_and_liquid_etfs_pay_no_stt_at_all():
+    assert charges("SELL", 1000, 100.0, C, kind="etf_exempt").stt == 0
+    assert charges("BUY", 1000, 100.0, C, kind="etf_exempt").stt == 0
+
+
+def test_unknown_kind_rejected():
+    with pytest.raises(ValueError):
+        charges("BUY", 1, 100.0, C, kind="crypto")
+
+
 def test_dp_charge_does_not_depend_on_quantity():
     assert charges("SELL", 1, 100.0, C).dp == charges("SELL", 500, 100.0, C).dp == 15.34
 

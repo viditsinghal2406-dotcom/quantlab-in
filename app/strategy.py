@@ -41,6 +41,17 @@ def momentum_score(adj_close: pd.Series, asof, lookback: int = 252, skip: int = 
     return float((window.iloc[-1] / window.iloc[0] - 1) / vol)
 
 
+def momentum_scores(adj: pd.DataFrame, pos: int, lookback: int = 252, skip: int = 21) -> pd.Series:
+    """`momentum_score` for every column at once; `pos` is the row position of the signal day."""
+    start, end = pos - lookback, pos - skip
+    if start < 0:
+        return pd.Series(math.nan, index=adj.columns)
+    w = adj.iloc[start:end + 1]
+    vol = w.pct_change().iloc[1:].std(ddof=1) * math.sqrt(252)
+    score = (w.iloc[-1] / w.iloc[0] - 1) / vol
+    return score.where(~w.isna().any() & (vol > 0))
+
+
 def _above_ma(close: pd.Series, asof, ma_days: int) -> bool:
     s = close.loc[:asof]
     if len(s) < ma_days or s.iloc[-ma_days:].isna().any():

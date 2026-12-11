@@ -29,6 +29,7 @@ costs:
   checked_on: "2026-12-11"
   brokerage_pct: 0.0           # zero for delivery
   stt_pct: 0.001               # 0.1% on buy and sell
+  etf_stt_pct: 0.00001         # equity ETFs (NIFTYBEES, JUNIORBEES): 0.001% on SELL only; gold/liquid ETFs: none
   exchange_pct: 0.0000307      # NSE 0.00307%
   sebi_pct: 0.000001           # Rs10 per crore
   stamp_buy_pct: 0.00015       # 0.015% on buy side only
