@@ -19,7 +19,7 @@ from app.data.fetch import ETFS, universe_symbols
 from app.data.validate import clean_basic
 from app.data.yf import YFinanceSource
 from app.market import Market
-from app.metrics import kill_switch_date, pnl_by_symbol, summarize
+from app.metrics import blend_equity, cagr, kill_switch_date, max_drawdown, pnl_by_symbol, sharpe, summarize, worst_month
 from app.strategies import BuyHold, Breakout, ETFRotation, LowVol, Momentum, high_risk_momentum
 
 START, SPLIT = "2016-01-01", "2022-12-31"
@@ -141,11 +141,21 @@ def main(end: str):
                        "p2": None if is_full else summarize(r, cash, "2023-01-01", None),
                        "kill_switch": kill_switch_date(r.equity), "rejections": r.rejections, "n_trades": len(r.trades)}
         pnl[name] = pnl_by_symbol(r)
+    blends = {}
+    e_eq = results["E: Small/mid-cap momentum (HIGH RISK)"].equity
+    for label, rest in (("20% E + 80% D", "D: Blend (50% A, 50% C)"), ("20% E + 80% NIFTYBEES", "Benchmark: NIFTYBEES buy & hold")):
+        eq = blend_equity(e_eq, results[rest].equity, 0.2, cfg.risk.capital_inr)
+        row = {}
+        for per, (a, b) in {"p1": (START, SPLIT), "p2": ("2023-01-01", None)}.items():
+            x = eq.loc[a:b]
+            row[per] = {"cagr": cagr(x), "max_dd": max_drawdown(x), "sharpe": sharpe(x, mkt.cash_rate),
+                        "worst_month": worst_month(x), "kill_switch": kill_switch_date(x)}
+        blends[label] = row
     out = Path(ROOT) / "output"
     out.mkdir(exist_ok=True)
     with open(out / "results.pkl", "wb") as f:
         pickle.dump({"results": results, "table": table, "pnl": pnl, "missing": missing, "end": end,
-                     "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
+                     "blends": blends, "cash_rate": mkt.cash_rate, "cash_gap": mkt.cash_gap, "split_events": mkt.split_events}, f)
     for per in ("p1", "p2", "full"):
         print(f"\n== {dict(p1='2016-2022', p2='2023-latest', full='whole run')[per]} ==")
         for name, t in table.items():

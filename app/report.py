@@ -48,6 +48,18 @@ def recommendation(table):
     out["best_low_risk"] = low[0] if low else None
     out["low_confirmed"] = bool(low) and table[low[0]]["p2"]["sharpe"] > b2
     out["verdict"] = "RULE"
+    # same checks with idle cash at a flat 6.5% (rows are optional so the gate itself never depends on them)
+    k65 = lambda n: table.get(n.split(":")[0] + " (cash 6.5% flat)")
+    bench65 = table.get("Benchmark (cash 6.5% flat)")
+    if bench65 and all(k65(n) for n in MAIN):
+        c1, c2 = bench65["p1"]["sharpe"], bench65["p2"]["sharpe"]
+        beat65 = [n for n in sorted(MAIN, key=lambda n: -k65(n)["p1"]["sharpe"]) if k65(n)["p1"]["sharpe"] > c1]
+        low65 = [n for n in beat65 if "HIGH RISK" not in n]
+        out["alt"] = {"winner": beat65[0] if beat65 else None,
+                      "winner_confirmed": bool(beat65) and k65(beat65[0])["p2"]["sharpe"] > c2,
+                      "best_low_risk": low65[0] if low65 else None,
+                      "low_confirmed": bool(low65) and k65(low65[0])["p2"]["sharpe"] > c2,
+                      "low_p2": k65(low65[0])["p2"]["sharpe"] if low65 else None, "b2": c2}
     return out
 
 
@@ -108,7 +120,7 @@ def sharpe_bars(table, w=720, h=260):
 # ---------------------------------------------------------------- tables
 def metric_table(table, key):
     rows = ["<tr><th>Strategy</th><th>CAGR</th><th>Max drawdown</th><th>Sharpe*</th><th>Worst month</th><th>Trades / yr</th>"
-            "<th>Total costs</th><th>Cost drag / yr</th><th>Turnover / yr</th><th>Invested</th></tr>"]
+            "<th>Total costs</th><th>Cost drag / yr</th><th>Turnover / yr (buys + sells)</th><th>Invested</th></tr>"]
     for n in [BENCH] + MAIN:
         s = table[n][key]
         cls = ' class="bench"' if n == BENCH else ""
@@ -200,6 +212,19 @@ def build(path: Path | None = None) -> Path:
             parts.append(f"Because the winner is HIGH RISK, the brief caps it at ₹10,000 and puts the rest (₹40,000) in the best lower-risk strategy "
                          f"on {P1}: <b>{e(lr)}</b> (Sharpe {num(T[lr]['p1']['sharpe'])}). On {P2} that strategy scored {num(T[lr]['p2']['sharpe'])} vs the benchmark's {num(rec['b2'])} "
                          f"({'confirmed' if rec['low_confirmed'] else '<b>NOT confirmed</b>'}).")
+        alt = rec.get("alt")
+        if alt:
+            same = (alt["winner"], alt["best_low_risk"], alt["winner_confirmed"], alt["low_confirmed"]) == \
+                   (w, rec["best_low_risk"], rec["winner_confirmed"], rec["low_confirmed"])
+            lr = rec["best_low_risk"]
+            if same:
+                parts.append("With idle cash at a flat 6.5% instead, the winner, the lower-risk pick and both confirmations are the same.")
+            else:
+                parts.append(f"<b>The confirmation depends on the cash-rate assumption.</b> With idle cash at a flat 6.5% instead of the LIQUIDBEES series: "
+                             f"winner {e((alt['winner'] or 'none').split(':')[0])} ({'confirmed' if alt['winner_confirmed'] else 'not confirmed'}), "
+                             f"lower-risk pick {e((alt['best_low_risk'] or 'none').split(':')[0])} "
+                             f"({'confirmed' if alt['low_confirmed'] else 'not confirmed'}; {num(alt['low_p2'])} vs the benchmark's {num(alt['b2'])}). "
+                             f"A gap of a few hundredths is far inside the 0.3-0.4 standard error of a Sharpe ratio, so a 'not confirmed' on that margin is a coin flip, not evidence against it.")
         verdict = " ".join(parts)
 
     sens_rows = []
@@ -208,8 +233,6 @@ def build(path: Path | None = None) -> Path:
         s65 = T[f"{k} (cash 6.5% flat)"]
         sens_rows.append([e(base), num(T[base]["p1"]["sharpe"]), num(s65["p1"]["sharpe"]), num(T[base]["p2"]["sharpe"]), num(s65["p2"]["sharpe"])])
     sens_rows.append(["NIFTYBEES", num(B1["sharpe"]), num(T["Benchmark (cash 6.5% flat)"]["p1"]["sharpe"]), num(B2["sharpe"]), num(T["Benchmark (cash 6.5% flat)"]["p2"]["sharpe"])])
-    rank65 = sorted(MAIN, key=lambda n: -T[f"{n.split(':')[0]} (cash 6.5% flat)"]["p1"]["sharpe"])
-    pick_changes = rank65[0] != rec["ranked"][0]
 
     abl = []
     for n in ["A: Momentum", "A without hold buffer", "A without stops", "A without buffer or stops", "A (fixed Rs10k cap)"]:
@@ -223,6 +246,31 @@ def build(path: Path | None = None) -> Path:
                                              "F: 52-week breakout (HIGH RISK)"]]
     ks = [[e(n), str(T[n]["kill_switch"].date()) if T[n]["kill_switch"] is not None else "never",
            "; ".join(f"{k}: {v}" for k, v in T[n]["rejections"].items()) or "none"] for n in [BENCH] + MAIN]
+
+    E, DA = "E: Small/mid-cap momentum (HIGH RISK)", "D / A sleeve alone (3 positions, 25k)"
+    ce, cd = concentration(pnl, E), concentration(pnl, DA)
+    ks_e = T[E]["kill_switch"]
+    risk_box = (f'<div class="box"><b>What E would have felt like (HIGH RISK).</b> In {P1} E had a maximum drawdown of {pct(T[E]["p1"]["max_dd"], 0)} and a worst month of {pct(T[E]["p1"]["worst_month"], 0)}; '
+                f'in {P2} {pct(T[E]["p2"]["max_dd"], 0)} and {pct(T[E]["p2"]["worst_month"], 0)}. The 15% kill switch would first have tripped on {ks_e.date() if ks_e is not None else "never"}. '
+                f'Concentration: three names supplied {ce[3]} of all of E\'s gains ({e(ce[2])}), and {cd[3]} of the gains of D\'s 3-stock A sleeve ({e(cd[2])}). '
+                f'The result rests on holding a few multi-baggers, which survivorship bias makes look more reliable than it is.</div>')
+    bl = D["blends"]
+    brow = lambda lab, per: [lab, pct(bl[lab][per]["cagr"]), pct(bl[lab][per]["max_dd"]), num(bl[lab][per]["sharpe"]),
+                             pct(bl[lab][per]["worst_month"]), str(bl[lab][per]["kill_switch"].date()) if bl[lab][per]["kill_switch"] is not None else "never"]
+    nb = lambda per: ["NIFTYBEES buy & hold", pct(T[BENCH][per]["cagr"]), pct(T[BENCH][per]["max_dd"]), num(T[BENCH][per]["sharpe"]),
+                      pct(T[BENCH][per]["worst_month"]), str(T[BENCH]["kill_switch"].date()) if T[BENCH]["kill_switch"] is not None else "never"]
+    bhead = ["Portfolio", "CAGR", "Max drawdown", "Sharpe*", "Worst month", "Kill switch first trips (15% below the period's peak)"]
+    blend_html = ("<h2>What you would actually hold: 20% in E, 80% elsewhere</h2>"
+                  "<p>The brief caps E at ₹10,000 of the ₹50,000. The E row above is a ₹10,000 sleeve that compounds far beyond ₹10,000 inside the backtest, so it is not what a capped holding looks like. "
+                  "These rows combine E with the rest using daily returns, rebalanced to 20/80 each month. <b>Approximate:</b> moving money between the sleeves is not charged.</p>"
+                  f"<h3>{P1}</h3>" + small_table([brow(k, 'p1') for k in bl] + [nb('p1')], bhead) +
+                  f"<h3>{P2}</h3>" + small_table([brow(k, 'p2') for k in bl] + [nb('p2')], bhead))
+    ask_box = ('<div class="box"><b>Decision needed from you, before anything further is built.</b> With the main cash-rate assumption no strategy in A-D both passes the screen and confirms, '
+               'so where the other ₹40,000 goes is your choice:<ul>'
+               '<li><b>(a)</b> E with ₹10,000 + NIFTYBEES with ₹40,000. Four positions at most, but needs one exception to section 2: a single ETF holding above ₹10,000.</li>'
+               '<li><b>(b)</b> E with ₹10,000 + D with ₹40,000, despite D\'s unconfirmed result. Needs the same ETF exception and allows up to 7 open positions against the maximum of 5.</li>'
+               '<li><b>(c)</b> Keep section 2 exactly as written (₹10,000 per position, 5 positions). Only A or B alone qualify, and both scored below NIFTYBEES in the selection period, so the brief says to stop.</li></ul>'
+               'E and F are HIGH RISK in every case.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] and not rec["low_confirmed"] else ""
 
     bench_eq = results[BENCH].equity
     panels = "".join(line_panel(n, SLOT[n[0]], results[n].equity, bench_eq) for n in MAIN)
@@ -240,8 +288,8 @@ def build(path: Path | None = None) -> Path:
 <li>*Sharpe is on daily returns <i>in excess of the cash rate</i> (LIQUIDBEES return), the same rate idle cash earns.</li></ul></div>
 
 <h2>Verdict</h2><div class="box">{verdict}</div>
-<p>{('Does the 6.5% flat cash sensitivity change the pick? ' + ('<b>Yes</b>: the top-ranked strategy changes.' if pick_changes else 'No, the top-ranked strategy on 2016-2022 is the same.'))}
-Before you act on this, note three decisions only you can make: (1) strategies C and D hold one ETF above the ₹10,000 per-position cap from section 2; (2) E + D together would be up to 7 open positions against the maximum of 5; (3) E and F are HIGH RISK.</p>
+{risk_box}
+{ask_box}
 
 <h2>Sharpe ratio after costs</h2>
 <div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span><span>⚠ = HIGH RISK</span></div>
@@ -255,6 +303,8 @@ Before you act on this, note three decisions only you can make: (1) strategies C
 <div class="legend"><span>Hover a chart for values. E and F are HIGH RISK and survivorship-biased.</span></div>
 <div class="panels">{panels}</div>
 
+{blend_html}
+
 <h2>Year by year (calendar-year return)</h2>{year_table(results)}
 
 <h2>What each piece of A adds (shown, not adopted)</h2>
@@ -262,7 +312,7 @@ Before you act on this, note three decisions only you can make: (1) strategies C
 <p><small>Removing the stops or the hold buffer looks better in some periods and worse in others. With a Sharpe standard error of 0.3-0.4 these differences are not evidence; the rules were not changed to fit them.</small></p>
 
 <h2>Simulation correction applied to every strategy</h2>
-<p>Position limits are rupee amounts (₹10,000 for A and B, one third of the sleeve for E and F). If they stay fixed while equity grows, gains pile up as idle cash and the strategy turns into a cash fund. The backtest therefore scales each strategy's limits and cash floor with its current equity (a 20% position stays 20%). This is a correction to how the simulation sizes buys, applied identically to all strategies, not a tuned parameter. The literal fixed-rupee version is shown for comparison:</p>
+<p>Position limits are rupee amounts (₹10,000 for A and B, one third of the sleeve for E and F). If they stay fixed while equity grows, gains pile up as idle cash and the strategy turns into a cash fund. The backtest therefore scales each strategy's limits and cash floor with its current equity (a 20% position stays 20%). This is a correction to how the simulation sizes buys, applied identically to all strategies, not a tuned parameter. <b>The live risk module enforces the literal ₹10,000 and ₹2,500 from the config</b>, so as the account grows you would need to raise those config values for live results to resemble the main rows; otherwise the fixed-rupee rows below apply. The literal version:</p>
 {small_table(abl_e, ['Variant', f'{P1} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested', f'{P2} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested'])}
 
 <h2>Sensitivity: idle cash earning a flat 6.5% instead of LIQUIDBEES</h2>

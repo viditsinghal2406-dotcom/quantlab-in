@@ -60,3 +60,16 @@ def test_pnl_by_symbol_and_turnover():
     assert p["AAA"] == pytest.approx(1200 - 1000 - 2 - 20) and p["BBB"] == pytest.approx(450 - 500 - 2)
     s = summarize(r, pd.Series(0.0, index=e.index))
     assert s["turnover_per_year"] > 0 and s["exposure"] == pytest.approx(0.5)
+
+
+def test_blend_equity_rebalances_monthly():
+    from app.metrics import blend_equity
+    idx = pd.to_datetime(["2020-01-01", "2020-01-02", "2020-02-03", "2020-02-04"])
+    a = pd.Series([100.0, 110.0, 110.0, 110.0], index=idx)      # +10% on Jan 2, flat after
+    b = pd.Series([100.0, 100.0, 100.0, 100.0], index=idx)
+    out = blend_equity(a, b, 0.2, 1000.0)
+    assert out.iloc[0] == pytest.approx(1000.0)
+    assert out.iloc[1] == pytest.approx(200 * 1.1 + 800)          # 1020
+    assert out.iloc[3] == pytest.approx(1020.0)
+    # 100% in a == the sleeve itself
+    assert blend_equity(a, b, 1.0, 100.0).iloc[1] == pytest.approx(110.0)

@@ -71,3 +71,20 @@ def pnl_by_symbol(result) -> pd.Series:
     for sym, v in result.open_value.items():
         pnl[sym] = pnl.get(sym, 0.0) + v
     return pnl.sort_values(ascending=False)
+
+
+def blend_equity(eq_a: pd.Series, eq_b: pd.Series, w_a: float, capital: float) -> pd.Series:
+    """Approximate combined equity: weight w_a in sleeve A, rest in B, reset to those weights at each month's first day.
+    Built from the sleeves' daily returns; transfers between sleeves are not charged."""
+    idx = eq_a.index.intersection(eq_b.index)
+    ra, rb = eq_a.reindex(idx).pct_change().fillna(0.0), eq_b.reindex(idx).pct_change().fillna(0.0)
+    out, a, b, last_month = [], 0.0, 0.0, None
+    v = capital
+    for d in idx:
+        m = (d.year, d.month)
+        if m != last_month:                      # monthly rebalance before the day's return
+            a, b, last_month = v * w_a, v * (1 - w_a), m
+        a, b = a * (1 + ra[d]), b * (1 + rb[d])
+        v = a + b
+        out.append(v)
+    return pd.Series(out, index=idx)
