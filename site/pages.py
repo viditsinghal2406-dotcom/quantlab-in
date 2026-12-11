@@ -175,7 +175,7 @@ def index_page(d):
 <div class="hud tiles">
 <div class="hud tile reveal"><div class="k">Strategies tested</div><div class="v" data-count="11">0</div><div class="s">Momentum, low-volatility, breakouts, ETF rotation and more</div></div>
 <div class="hud tile reveal"><div class="k">Beat the index in both test periods</div><div class="v {'bad' if npass == 0 else 'good'}" data-count="{npass}">0</div><div class="s">After all costs, on honest universes</div></div>
-<div class="hud tile reveal"><div class="k">Biggest score lost to the survivorship fix</div><div class="v bad" data-count="{drop:.2f}" data-dec="2" data-pre="−">0</div><div class="s">Sharpe points, strategy {worst['id']}: {num(worst['m']['cur']['p1']['sharpe'])} → {num(worst['m']['pit']['p1']['sharpe'])}</div></div>
+<div class="hud tile reveal"><div class="k">Biggest score lost to the survivorship fix</div><div class="v bad" data-count="{drop:.2f}" data-dec="2" data-pre="-">0</div><div class="s">Sharpe points, strategy {worst['id']}: {num(worst['m']['cur']['p1']['sharpe'])} → {num(worst['m']['pit']['p1']['sharpe'])}</div></div>
 <div class="hud tile reveal"><div class="k">Years of daily data</div><div class="v" data-count="{years:.1f}" data-dec="1">0</div><div class="s">Prices, volume, real Zerodha costs</div></div>
 </div></section>
 
