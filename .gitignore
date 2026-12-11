@@ -2,6 +2,7 @@
 kite_token*
 access_token*
 logs/
+*.log
 data_cache/
 *.db
 __pycache__/

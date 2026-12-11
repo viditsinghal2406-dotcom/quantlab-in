@@ -59,5 +59,17 @@ def test_clean_drops_zero_volume_and_non_calendar_rows():
     assert len(clean(df)) == 9                # without a calendar only zero-volume rows go
 
 
+def test_clean_drops_one_day_price_glitch_but_keeps_real_level_shift():
+    from app.data.validate import clean
+    df = _frame(40)
+    # glitch: price printed at 1/10 for two consecutive days (seen in NIFTYBEES/GOLDBEES Dec 2019)
+    df.loc[df.index[20:22], ["open", "high", "low", "close", "adj_close"]] /= 10
+    # real permanent crash from day 30 onward (-50%): must be kept
+    df.loc[df.index[30]:, ["open", "high", "low", "close", "adj_close"]] *= 0.5
+    out = clean(df)
+    assert df.index[20] not in out.index and df.index[21] not in out.index
+    assert df.index[30] in out.index and len(out) == 38
+
+
 def test_validate_clean_frame_has_no_issues():
     assert validate(_frame(40), "ABC.NS") == []

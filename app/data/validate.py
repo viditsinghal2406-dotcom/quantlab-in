@@ -16,6 +16,11 @@ def clean(df: pd.DataFrame, calendar: pd.DatetimeIndex | None = None) -> pd.Data
     Filler rows add fake zero-return days that understate volatility and shift lookback windows.
     """
     out = df[df["volume"] > 0]
+    # Transient bad ticks (a price at <half or >double its 11-day centred median, e.g. NIFTYBEES/GOLDBEES on
+    # 2019-12-19/20 printed at 1/10 and 1/100). A permanent real level shift moves the median with it and is kept.
+    median = out["close"].rolling(11, center=True, min_periods=5).median()
+    ratio = out["close"] / median
+    out = out[~((ratio < 0.5) | (ratio > 2.0))]
     if calendar is not None:
         out = out[out.index.isin(calendar)]
     return out
