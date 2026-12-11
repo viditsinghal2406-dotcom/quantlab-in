@@ -81,7 +81,7 @@ def test_real_crash_that_rebounds_or_non_integer_drop_is_not_touched():
     from app.data.validate import fix_unadjusted_splits
     for df in (_split_frame(0.25, 4.0, rebound=True),            # rebounds within days: a crash, not a split
                _split_frame(0.40, 2.5),                          # 2.5x is not a split ratio (demerger-like)
-               _split_frame(0.25, 1.0)):                         # no volume jump
+               _split_frame(0.25, 0.4)):                         # trading got quieter: not a split
         out, events = fix_unadjusted_splits(df, "XYZ")
         assert events == [] and out["close"].equals(df["close"])
 

@@ -6,7 +6,7 @@ so affordability for stocks that split later is approximate (documented in the r
 """
 import pandas as pd
 
-from app.data.validate import clean
+from app.data.validate import clean_basic, fix_unadjusted_splits
 from app.strategy import atr as atr_series
 
 STALE_DAYS = 5     # a gap longer than this many bars makes a stock ineligible (e.g. suspended)
@@ -26,13 +26,20 @@ class Market:
     def from_frames(cls, frames: dict, calendar_symbol: str = "^NSEI", cash_rate=None,
                     keep_zero_volume=()) -> "Market":
         calendar = frames[calendar_symbol].index
-        cleaned = {s: (df if s == calendar_symbol else clean(df, calendar, drop_zero_volume=s not in keep_zero_volume))
-                   for s, df in frames.items()}
+        cleaned, events = {}, []
+        for s, df in frames.items():
+            if s == calendar_symbol:
+                cleaned[s] = df
+                continue
+            cleaned[s], ev = fix_unadjusted_splits(clean_basic(df, calendar, s not in keep_zero_volume), s)
+            events += [(s, str(d.date()), k) for d, k in ev]
         cols = ["open", "high", "low", "close", "adj_close", "volume"]
         wide = {c: pd.DataFrame({s: df[c] for s, df in cleaned.items()}).reindex(calendar) for c in cols}
         if cash_rate is None:
             cash_rate = pd.Series(0.0, index=calendar)
-        return cls(calendar, cleaned, wide, cash_rate.reindex(calendar).fillna(0.0))
+        m = cls(calendar, cleaned, wide, cash_rate.reindex(calendar).fillna(0.0))
+        m.split_events = events
+        return m
 
     def atr(self, symbol: str, n: int = 14) -> pd.Series:
         """ATR on adjusted OHLC, on the calendar, short gaps carried forward."""

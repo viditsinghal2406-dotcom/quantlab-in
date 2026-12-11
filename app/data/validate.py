@@ -17,8 +17,8 @@ _PRICE_COLS = ["open", "high", "low", "close", "adj_close"]
 def fix_unadjusted_splits(df: pd.DataFrame, symbol: str = ""):
     """Repair stock splits Yahoo left unadjusted (seen on CGCL, GPIL, MOTILALOFS on 2024-01-01).
 
-    An event is a one-day fall to ~1/k of the previous close (k in 2,3,4,5,10, within 4%), on a volume jump
-    (>= 1.5x the median of the previous 20 bars), that does not rebound over the following 5 bars. Earlier prices are
+    An event is a one-day fall to ~1/k of the previous close (k in 2,3,4,5,10, within 4%), on volume at least the
+    median of the previous 20 bars, that does not rebound over the following 5 bars. Earlier prices are
     divided by k and earlier volume multiplied by k. Demergers (non-integer ratios) and crashes that rebound
     are left alone. Returns (frame, [(date, k), ...]).
     """
@@ -30,7 +30,7 @@ def fix_unadjusted_splits(df: pd.DataFrame, symbol: str = ""):
         if abs(1 / ret.iloc[pos] / k - 1) > 0.04:
             continue
         base = vol.iloc[max(0, pos - 20):pos]
-        if len(base) < 5 or not vol.iloc[pos] >= 1.5 * base.median():
+        if len(base) < 5 or not vol.iloc[pos] >= base.median():     # a split does not make trading quieter
             continue
         if close.iloc[pos:pos + 5].max() > 1.3 * close.iloc[pos]:
             continue
@@ -40,21 +40,26 @@ def fix_unadjusted_splits(df: pd.DataFrame, symbol: str = ""):
     return out, events
 
 
-def clean(df: pd.DataFrame, calendar: pd.DatetimeIndex | None = None,
+def clean_basic(df: pd.DataFrame, calendar: pd.DatetimeIndex | None = None,
           drop_zero_volume: bool = True) -> pd.DataFrame:
     """Drop filler rows: zero volume, and (if given) dates the index calendar did not trade.
 
     Filler rows add fake zero-return days that understate volatility and shift lookback windows.
     """
     out = df[df["volume"] > 0] if drop_zero_volume else df     # ETFs: Yahoo has no volume for some (LIQUIDBEES < mid-2023)
-    # Transient bad ticks (a price at <half or >double its 11-day centred median, e.g. NIFTYBEES/GOLDBEES on
+    # Transient bad ticks (a price at <0.55x or >1.8x its 11-day centred median, e.g. NIFTYBEES/GOLDBEES on
     # 2019-12-19/20 printed at 1/10 and 1/100). A permanent real level shift moves the median with it and is kept.
     median = out["close"].rolling(11, center=True, min_periods=5).median()
     ratio = out["close"] / median
-    out = out[~((ratio < 0.5) | (ratio > 2.0))]
+    out = out[~((ratio < 0.55) | (ratio > 1.8))]
     if calendar is not None:
         out = out[out.index.isin(calendar)]
-    return fix_unadjusted_splits(out)[0]
+    return out
+
+
+def clean(df: pd.DataFrame, calendar: pd.DatetimeIndex | None = None, drop_zero_volume: bool = True) -> pd.DataFrame:
+    """clean_basic plus split repair."""
+    return fix_unadjusted_splits(clean_basic(df, calendar, drop_zero_volume))[0]
 
 
 def validate(df: pd.DataFrame, symbol: str, max_gap_days: int = 5,
