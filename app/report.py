@@ -91,8 +91,9 @@ def line_panel(name, color, strat, bench, w=360, h=210):
 
 
 def sharpe_bars(table, w=720, h=260):
-    names = [BENCH] + MAIN
-    short = ["NIFTYBEES"] + [n.split(":")[0] + (" ⚠" if "HIGH" in n else "") for n in MAIN]
+    shown = [n for n in MAIN if not n.startswith("G")]
+    names = [BENCH] + shown
+    short = ["NIFTYBEES"] + [n.split(":")[0] + (" ⚠" if "HIGH" in n else "") for n in shown]
     vals = [(table[n]["p1"]["sharpe"], table[n]["p2"]["sharpe"]) for n in names]
     ml, mr, mt, mb = 36, 10, 20, 34
     lo, hi = min(-0.4, min(min(v) for v in vals) - 0.1), max(v for p in vals for v in p) + 0.25
@@ -273,10 +274,11 @@ def build(path: Path | None = None) -> Path:
                '<li><b>(a)</b> E with ₹10,000 + NIFTYBEES with ₹40,000. At most 4 positions, but needs one exception to section 2: a single ETF holding above ₹10,000.</li>'
                '<li><b>(b)</b> E with ₹10,000 + D with ₹40,000. Needs the same ETF exception and allows up to 7 open positions against the maximum of 5.</li>'
                '<li><b>(c)</b> Keep section 2 exactly as written (₹10,000 per position, at most 5 positions): E with ₹10,000 and the other ₹40,000 left as uninvested broker cash, or stop here. '
-               'A and B alone fail the selection screen.</li></ul>'
+               'A, B and G alone fail the selection screen.</li></ul>'
                'E and F are HIGH RISK in every case. Numbers for each option are in the table below the charts.</div>') if rec["verdict"] == "RULE" and "HIGH RISK" in rec["winner"] else ""
 
-    tg = T["G: Swing pullback"]["trips"]
+    G = "G: Swing pullback"
+    tg = T[G]["trips"]
     bench_eq = results[BENCH].equity
     panels = "".join(line_panel(n, SLOT[n[0]], results[n].equity, bench_eq) for n in MAIN)
     full = [T["C: ETF rotation (full history, 2010+)"]["full"], T["Benchmark: NIFTYBEES (full history, 2010+)"]["full"]]
@@ -297,12 +299,12 @@ def build(path: Path | None = None) -> Path:
 {ask_box}
 
 <h2>Sharpe ratio after costs</h2>
-<div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span><span>⚠ = HIGH RISK</span></div>
+<div class="legend"><span><i class="sw" style="background:var(--p1)"></i>{P1}</span><span><i class="sw" style="background:var(--p2)"></i>{P2}</span><span>⚠ = HIGH RISK</span><span>G is off the scale ({num(T[G]['p1']['sharpe'])} / {num(T[G]['p2']['sharpe'])}), see its table</span></div>
 {sharpe_bars(T)}
 
 <h2>Comparison table: {P1} (selection period)</h2>{metric_table(T, 'p1')}
 <h2>Comparison table: {P2} (confirmation, rules unchanged)</h2>{metric_table(T, 'p2')}
-<small>Costs = Zerodha charges + slippage (0.1% per side; 0.4% for E and F). "Invested" = average share of equity in positions. Kill switch (15% below peak) is not simulated; see the table further down for when it would have tripped.</small>
+<small>G's {P2} row starts from a depleted account and is not comparable. Costs = Zerodha charges + slippage (0.1% per side; 0.4% for E and F). "Invested" = average share of equity in positions. Kill switch (15% below peak) is not simulated; see the table further down for when it would have tripped.</small>
 
 <h2>Growth of ₹100 vs NIFTYBEES (log scale, grey = NIFTYBEES)</h2>
 <div class="legend"><span>Hover a chart for values. E and F are HIGH RISK and survivorship-biased.</span></div>
@@ -315,8 +317,8 @@ def build(path: Path | None = None) -> Path:
 <h2>G: swing pullback (added after A-F were seen)</h2>
 <p>Rules were written down and committed before the first run (<code>docs/plans/strategy-g-swing.md</code>): Nifty 100, buy a stock above its 200-day average when its 2-day RSI falls below 10, sell when it closes back above its 5-day average, on a 2×ATR stop, or after 10 days. It was run once and is shown as it came out; nothing was tuned. It is judged by the same screen as A-F.</p>
 {small_table([[per_lab, str(tg[per]['n']), pct(tg[per]['win_rate'], 0), pct(tg[per]['avg_gross'], 2), pct(tg[per]['avg_net'], 2), pct(tg[per]['avg_gross'] - tg[per]['avg_net'], 2)] for per, per_lab in (('p1', P1), ('p2', P2))],
-             ['Period', 'Round trips', 'Win rate', 'Average gross return per trip', 'Average net return per trip (after charges)', 'Charges per trip'])}
-<p><small>The average trade earns a fraction of a percent before charges, less than what a round trip costs (Zerodha's fixed ₹15.34 DP charge on each sale alone is 0.15% of a ₹10,000 position, and it is larger when the account shrinks). The strategy then loses money mainly through costs. In {P2} it starts from an already depleted account, which makes the fixed charges weigh even more.</small></p>
+             ['Period', 'Round trips', 'Win rate', 'Average return per trip after 0.1% per side slippage, before charges', 'Average net return per trip (after charges)', 'Charges per trip'])}
+<p><small>The average trade earns a fraction of a percent before charges, less than what a round trip costs (Zerodha's fixed ₹15.34 DP charge on each sale alone is 0.15% of a ₹10,000 position, and it is larger when the account shrinks). The strategy loses money mainly through costs. <b>The {P2} row is not comparable with the other strategies:</b> G entered 2023 with roughly a quarter of its starting money, so positions were tiny and the fixed charges dominated. It measures a nearly empty account, not swing trading. G failed the {P1} screen, which under the rule ends the test.</small></p>
 
 <h2>What each piece of A adds (shown, not adopted)</h2>
 {small_table(abl, ['Variant', f'{P1} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested', f'{P2} CAGR', 'DD', 'Sharpe', 'Trades/yr', 'Invested'])}
